@@ -3,15 +3,25 @@
     python app.py            desktop window (pywebview, Edge WebView2 on Windows)
     python app.py --browser  same app in your browser, served on 127.0.0.1 (fallback, and for tests)
 """
+import importlib.util
 import json
 import sys
 import threading
 from pathlib import Path
 
+from plotter import __version__
 from plotter.session import Session
 
 APP = "Bambu Plotter"
-UI = Path(__file__).resolve().parent / "ui"
+# Bundled files: next to this script, or in PyInstaller's unpacked folder when frozen.
+HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+UI = HERE / "ui"
+ICON = HERE / "assets" / "icon.png"
+
+
+def say(msg):
+    if sys.stdout:  # a frozen windowed app, or pythonw, has no console to print to
+        print(msg, flush=True)
 METHODS = ["init", "set_conn", "set_ui", "load_text", "save_gcode", "gcode_text", "update", "fit", "connect",
            "disconnect", "gcode_line", "jog", "job", "check_send", "send"]
 
@@ -72,7 +82,14 @@ def run_window():
                               min_size=(900, 600), background_color="#0e1114", text_select=False)
     holder["w"] = w
     w.events.closing += lambda: session.close()
-    webview.start(private_mode=False)
+    options = {"private_mode": False}
+    if sys.platform.startswith("linux"):
+        # Qt WebEngine can be bundled in the frozen app; GTK's WebKit cannot, so prefer Qt when it is there.
+        if importlib.util.find_spec("qtpy"):
+            options["gui"] = "qt"
+        if ICON.exists():
+            options["icon"] = str(ICON)
+    webview.start(**options)
 
 
 def run_browser(port=8765, open_browser=True):
@@ -124,7 +141,7 @@ def run_browser(port=8765, open_browser=True):
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = f"http://127.0.0.1:{port}/#http"
-    print(f"{APP} running at {url}  (Ctrl+C to quit)")
+    say(f"{APP} {__version__} running at {url}  (Ctrl+C to quit)")
     if open_browser:
         import webbrowser
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
@@ -137,6 +154,9 @@ def run_browser(port=8765, open_browser=True):
 
 
 def main():
+    if "--version" in sys.argv:
+        say(__version__)
+        return
     if "--browser" in sys.argv:
         port = next((int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--port=")), 8765)
         run_browser(port, open_browser="--no-open" not in sys.argv)

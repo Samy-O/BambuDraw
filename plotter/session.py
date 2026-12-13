@@ -6,6 +6,7 @@ Events for the page (log lines, printer status, upload progress) go through emit
 import json
 import os
 import re
+import sys
 import threading
 from pathlib import Path
 
@@ -15,7 +16,18 @@ from .printer import Printer
 from .thumbnail import render as render_thumbnail
 from .svgload import load_svg, strokes_of
 
-CONFIG_DIR = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "BambuPlotter"
+def config_dir():
+    """Where settings live: each system's usual place for them."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / "BambuPlotter"
+
+
+CONFIG_DIR = config_dir()
 PREVIEW_STEP = 0.2  # mm: preview lines drop detail finer than this
 MAX_TRAVELS = 20000
 CONN_DEFAULTS = {"ip": "", "serial": "", "code": "", "method": "project_file", "name": "bambu-plotter",

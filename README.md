@@ -4,25 +4,33 @@ A small desktop app that plots SVGs with a pen on a Bambu Lab A1, over the local
 
 Open or drop an SVG, choose its layers and its place on the bed, check the preview, and press **Send & plot**. The app uploads the G-code to the printer's SD card, starts it, and shows its progress with Pause, Resume and Stop. You can also open an existing `.gcode` file and send it unchanged.
 
+## Install
+
+Download the file for your system from the [latest release](../../releases/latest).
+
+**Windows 10 or 11:** unzip `BambuPlotter-…-windows-x64.zip` and run `Bambu Plotter.exe` in the `Bambu Plotter` folder. The app is not signed, so Windows SmartScreen warns on the first start: choose **More info**, then **Run anyway**. The window uses Edge WebView2, which comes with Windows.
+
+**macOS 11 or later, Apple silicon:** open `BambuPlotter-…-macos-arm64.dmg` and drag the app to Applications. The app is not signed, so macOS refuses to open it at first. Open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. If macOS says the app is damaged, run this in Terminal, then open it again:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Bambu Plotter.app"
+```
+
+On the first connection, allow the app to find devices on your local network, or it cannot reach the printer. Intel Macs: run it from source.
+
+**Linux, x64:** extract `BambuPlotter-…-linux-x64.tar.gz` and run `Bambu Plotter/Bambu Plotter`. The window uses Qt, which is included. If it does not start, install the usual desktop libraries Qt needs, for example on Debian or Ubuntu: `sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1 libnss3`.
+
 ## Printer setup
 
 1. On the printer, open **Settings → Network**. Turn on **LAN Only Mode**, then **Developer Mode**. Since the 2025 firmware, the printer refuses commands from other apps without Developer Mode. While it is on, Bambu Handy and cloud printing do not work.
 2. Note the **IP address** and the **access code** from the same screen, and the **serial number** from **Settings → Device**.
 3. Leave an SD card in the printer: the app uploads to it.
 
-## Run it
-
-You need Python 3.11 to 3.15 on Windows (`winget install Python.Python.3.13`). Then double-click `run.bat`. The first run installs the dependencies (`paho-mqtt`, `svgelements`, `pywebview`) into `%LOCALAPPDATA%\BambuPlotter\venv`; later runs start at once.
-
-The window uses Edge WebView2, which is part of Windows 11. You can drag an SVG onto `run.bat` to open it directly.
-
-If the window ever fails to open, `python app.py --browser` runs the same app in your browser at `http://127.0.0.1:8765`.
-
 ## First plot
 
 1. **Printer:** enter the IP address, serial number and access code, then press **Connect**. The dot at the top right fills in once the printer answers.
-2. **Pen:** set **Down Z** and **Up Z** to match your pen holder, and the **offset** if the pen tip is not under the nozzle. Copy these values from the G-code you plot with today.
-3. **G-code:** check the header. The default homes with `G28`. If your current G-code starts differently, for example to keep homing from touching the pen, paste its start there.
+2. **Pen:** set **Down Z** (the nozzle height while the pen touches the paper), **Up Z**, and the **offset** of the pen tip from the nozzle: Y is negative when the pen is in front of the nozzle. The nozzle is never sent below **Min Z**, so it cannot scratch the bed: plots, files and manual commands that would go lower are refused.
+3. **G-code:** check the header. The default homes X and Y, moves the nozzle over the bed, then homes Z there, since the A1 probes Z with the nozzle. The pen must sit above the nozzle tip while it probes.
 4. **Drawing:** pick the layers. A layer named "paper" or "background" starts off. A page larger than the bed, such as A4 landscape, is scaled to fit when it opens. The preview shows the bed from above, front at the bottom, with the page dashed.
 5. **Manual control → Trace page** moves the raised pen around the page's corners so you can line up the paper.
 6. Press **Send & plot**.
@@ -37,7 +45,52 @@ Only stroked shapes are drawn. If a layer that is on has filled shapes with no s
 
 ## Settings
 
-Settings, including the access code, are stored in `%APPDATA%\BambuPlotter\settings.json`.
+Settings, including the access code in plain text, are saved a second after each change:
+
+| System | File |
+|---|---|
+| Windows | `%APPDATA%\BambuPlotter\settings.json` |
+| macOS | `~/Library/Application Support/BambuPlotter/settings.json` |
+| Linux | `~/.config/BambuPlotter/settings.json` |
+
+## Run from source
+
+With Python 3.11 to 3.15:
+
+```sh
+python -m pip install -r requirements.txt
+python app.py              # the window
+python app.py --browser    # the same app in your browser, at http://127.0.0.1:8765
+```
+
+On Windows, `run.bat` does this in a virtual environment of its own. You can drag an SVG onto it to open the SVG directly.
+
+## Development
+
+The tests need only `paho-mqtt` and `svgelements`:
+
+```sh
+python -m unittest tests.test_core tests.test_session
+```
+
+Build the app for the system you are on with PyInstaller. The result is in `dist/`:
+
+```sh
+python -m pip install -r requirements-build.txt
+python -m PyInstaller bambu-plotter.spec
+```
+
+`python tools/make_icon.py` redraws the icons in `assets/`.
+
+### Releasing
+
+GitHub Actions builds Windows, macOS and Linux packages when a version tag is pushed (`.github/workflows/release.yml`):
+
+1. Set `__version__` in `plotter/__init__.py`, for example `0.2.0`, and merge it to `main`.
+2. Tag that commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+3. The workflow builds and tests the three packages, then creates a draft release with them. Check it on GitHub and publish it.
+
+**Run workflow** in the Actions tab builds the packages without releasing: they appear as downloads on the run.
 
 ## Code layout
 
@@ -45,9 +98,13 @@ Settings, including the access code, are stored in `%APPDATA%\BambuPlotter\setti
 |---|---|
 | `app.py` | opens the window (pywebview), or serves the page with `--browser` |
 | `ui/index.html`, `ui/app.css`, `ui/app.js` | the interface |
+| `ui/fonts/` | JetBrains Mono, bundled so the app works offline (SIL Open Font License, in `OFL.txt`) |
 | `plotter/session.py` | what the interface calls: files, settings, plan, printer |
 | `plotter/svgload.py` | SVG to polylines in millimetres, by layer |
-| `plotter/gcode.py` | placement, stroke order, G-code, time estimate |
+| `plotter/gcode.py` | placement, stroke order, homing, G-code, progress markers, time estimate |
 | `plotter/printer.py` | FTPS upload (port 990) and MQTT control (port 8883) |
+| `plotter/thumbnail.py` | the picture of the plot shown on the printer's screen |
+| `bambu-plotter.spec` | the PyInstaller build |
+| `tools/make_icon.py`, `assets/` | the app icon |
 
-Nothing under `plotter/` uses the window. The tests run with `python -m unittest tests.test_core tests.test_session`.
+Nothing under `plotter/` uses the window.
