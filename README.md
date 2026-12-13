@@ -20,7 +20,7 @@ xattr -dr com.apple.quarantine "/Applications/BambuDraw.app"
 
 On the first connection, allow the app to find devices on your local network, or it cannot reach the printer. Intel Macs: run it from source.
 
-**Linux, x64:** extract `BambuDraw-…-linux-x64.tar.gz` and run `BambuDraw/BambuDraw`. The window uses Qt, which is included with the libraries it needs, so there is nothing to install. It also runs in WSL on Windows 11: where there is no GPU to use, as in WSL or a virtual machine, it draws in software. If it does not start, run it from a terminal to see why.
+**Linux, x64:** extract `BambuDraw-…-linux-x64.tar.gz` and run `BambuDraw/BambuDraw`. The window uses Qt, which is included with the libraries it needs, so there is nothing to install. It draws in software, so it needs no GPU and also runs in WSL on Windows 11 and in virtual machines (`BAMBUDRAW_GPU=1` uses the GPU instead). If it does not start, run it from a terminal to see why.
 
 ## Printer setup
 
