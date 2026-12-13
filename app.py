@@ -1,0 +1,148 @@
+"""Bambu Plotter: plot SVGs with a pen on a Bambu Lab A1, over the LAN.
+
+    python app.py            desktop window (pywebview, Edge WebView2 on Windows)
+    python app.py --browser  same app in your browser, served on 127.0.0.1 (fallback, and for tests)
+"""
+import json
+import sys
+import threading
+from pathlib import Path
+
+from plotter.session import Session
+
+APP = "Bambu Plotter"
+UI = Path(__file__).resolve().parent / "ui"
+METHODS = ["init", "set_conn", "set_ui", "load_text", "save_gcode", "gcode_text", "update", "fit", "connect",
+           "disconnect", "gcode_line", "jog", "job", "check_send", "send"]
+
+
+class Api:
+    """What the page can call: window.pywebview.api.<name>(...). Only methods, so pywebview has nothing else to walk."""
+
+    # pywebview builds its JS stubs from these signatures: keep the parameters named.
+    def __init__(self, session, open_path=None):
+        self._s = session
+        self._open = open_path
+
+    def init(self):
+        path, self._open = self._open, None  # only on the first load of the page
+        return self._s.init(path)
+    def set_conn(self, conn): return self._s.set_conn(conn)
+    def set_ui(self, ui): return self._s.set_ui(ui)
+    def load_text(self, name, text): return self._s.load_text(name, text)
+    def save_gcode(self): return self._s.save_gcode()
+    def gcode_text(self): return self._s.current_gcode()
+    def update(self, settings, layers_on=None, include_fill=None): return self._s.update(settings, layers_on, include_fill)
+    def fit(self, settings): return self._s.fit(settings)
+    def connect(self, conn=None): return self._s.connect(conn)
+    def disconnect(self): return self._s.disconnect()
+    def gcode_line(self, line): return self._s.gcode_line(line)
+    def jog(self, what): return self._s.jog(what)
+    def job(self, cmd): return self._s.job(cmd)
+    def check_send(self): return self._s.check_send()
+    def send(self): return self._s.send()
+
+
+def file_arg():
+    return next((a for a in sys.argv[1:] if not a.startswith("--")), None)
+
+
+def run_window():
+    import webview
+
+    holder = {}
+
+    def emit(event):
+        w = holder.get("w")
+        if w:
+            try:
+                w.evaluate_js(f"window.onPy({json.dumps(event)})")
+            except Exception:
+                pass  # the window is closing
+
+    class Dialogs:
+        @staticmethod
+        def save_file(name):
+            kind = getattr(getattr(webview, "FileDialog", None), "SAVE", None) or webview.SAVE_DIALOG
+            r = holder["w"].create_file_dialog(kind, save_filename=name, file_types=("G-code (*.gcode)",))
+            return (r[0] if isinstance(r, (list, tuple)) else r) or None
+
+    session = Session(emit, Dialogs())
+    w = webview.create_window(APP, str(UI / "index.html"), js_api=Api(session, file_arg()), width=1280, height=820,
+                              min_size=(900, 600), background_color="#0e1114", text_select=False)
+    holder["w"] = w
+    w.events.closing += lambda: session.close()
+    webview.start(private_mode=False)
+
+
+def run_browser(port=8765, open_browser=True):
+    """The same page in a normal browser: calls go over HTTP, events are polled."""
+    import queue
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+    events = queue.Queue()
+    session = Session(events.put)
+    api = Api(session, file_arg())
+
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(UI), **k)
+
+        def log_message(self, *a):
+            pass
+
+        def _json(self, obj):
+            body = json.dumps(obj).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path == "/events":
+                out = []
+                try:
+                    while True:
+                        out.append(events.get_nowait())
+                except queue.Empty:
+                    pass
+                return self._json(out)
+            return super().do_GET()
+
+        def do_POST(self):
+            name = self.path.removeprefix("/api/")
+            if name not in METHODS:
+                self.send_error(404)
+                return
+            args = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"[]")
+            try:
+                result = getattr(api, name)(*args)
+            except Exception as e:
+                result = {"error": str(e)}
+            self._json(result)
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    url = f"http://127.0.0.1:{port}/#http"
+    print(f"{APP} running at {url}  (Ctrl+C to quit)")
+    if open_browser:
+        import webbrowser
+        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        session.close()
+
+
+def main():
+    if "--browser" in sys.argv:
+        port = next((int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--port=")), 8765)
+        run_browser(port, open_browser="--no-open" not in sys.argv)
+    else:
+        run_window()
+
+
+if __name__ == "__main__":
+    main()
