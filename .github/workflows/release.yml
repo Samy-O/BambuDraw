@@ -1,0 +1,113 @@
+# Builds the app for Windows, macOS and Linux with PyInstaller, and attaches the builds to a draft GitHub Release.
+#
+# To release: set __version__ in plotter/__init__.py, merge, then push a tag with the same version:
+#     git tag v0.1.0 && git push origin v0.1.0
+# The release is created as a draft: check it on GitHub, then publish it.
+# "Run workflow" in the Actions tab builds the three packages without releasing (they appear as run artifacts).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+          - os: macos-latest      # Apple silicon; Intel Macs run from source
+            target: macos-arm64
+          - os: ubuntu-22.04      # the oldest supported Ubuntu, so the build runs on older Linux too
+            target: linux-x64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Version
+        run: |
+          VERSION=$(python -c "import plotter; print(plotter.__version__)")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match __version__ $VERSION in plotter/__init__.py"
+            exit 1
+          fi
+
+      - name: Install
+        run: python -m pip install -r requirements-build.txt
+
+      - name: Unit tests
+        run: python -m unittest tests.test_core tests.test_session
+
+      - name: Build
+        run: python -m PyInstaller --noconfirm bambu-plotter.spec
+
+      - name: Smoke test the built app
+        # Starts the frozen app in browser mode and checks it serves the page, its font, and its API.
+        run: |
+          case "${{ matrix.target }}" in
+            windows-*) APP="dist/Bambu Plotter/Bambu Plotter.exe" ;;
+            macos-*)   APP="dist/Bambu Plotter.app/Contents/MacOS/Bambu Plotter" ;;
+            linux-*)   APP="dist/Bambu Plotter/Bambu Plotter" ;;
+          esac
+          "$APP" --browser --no-open --port=8811 &
+          PID=$!
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8811/ > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8811/ | grep -q "Bambu Plotter"
+          curl -sf -o /dev/null http://127.0.0.1:8811/fonts/JetBrainsMono-latin.woff2
+          curl -sf -X POST -d '[]' http://127.0.0.1:8811/api/init | grep -q '"settings"'
+          kill $PID || true
+          echo "smoke test passed"
+
+      - name: Package
+        run: |
+          NAME="BambuPlotter-$VERSION-${{ matrix.target }}"
+          mkdir -p out
+          case "${{ matrix.target }}" in
+            windows-*)
+              python -c "import shutil; shutil.make_archive('out/$NAME', 'zip', 'dist', 'Bambu Plotter')" ;;
+            macos-*)
+              mkdir dmg && cp -R "dist/Bambu Plotter.app" dmg/ && ln -s /Applications dmg/Applications
+              hdiutil create -volname "Bambu Plotter" -srcfolder dmg -ov -format UDZO "out/$NAME.dmg" ;;
+            linux-*)
+              tar -czf "out/$NAME.tar.gz" -C dist "Bambu Plotter" ;;
+          esac
+          ls -la out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # only this job may create the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: out
+          merge-multiple: true
+      - name: Create a draft release with the three builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --draft --title "Bambu Plotter ${GITHUB_REF_NAME#v}" --generate-notes
