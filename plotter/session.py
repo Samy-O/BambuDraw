@@ -6,6 +6,7 @@ Events for the page (log lines, printer status, upload progress) go through emit
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 from pathlib import Path
@@ -16,7 +17,7 @@ from .printer import Printer
 from .thumbnail import render as render_thumbnail
 from .svgload import load_svg, strokes_of
 
-def config_dir():
+def config_dir(name="BambuDraw"):
     """Where settings live: each system's usual place for them."""
     if sys.platform == "win32":
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
@@ -24,13 +25,26 @@ def config_dir():
         base = Path.home() / "Library" / "Application Support"
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / "BambuPlotter"
+    return base / name
 
 
 CONFIG_DIR = config_dir()
+OLD_CONFIG_DIR = config_dir("BambuPlotter")  # the app's name before it became BambuDraw
+
+
+def bring_over_old_settings(new_file, old_file):
+    """Copy the settings saved under the old name, once, if there are none under the new one yet."""
+    if new_file.exists() or not old_file.is_file():
+        return False
+    try:
+        new_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(old_file, new_file)
+        return True
+    except OSError:
+        return False
 PREVIEW_STEP = 0.2  # mm: preview lines drop detail finer than this
 MAX_TRAVELS = 20000
-CONN_DEFAULTS = {"ip": "", "serial": "", "code": "", "method": "project_file", "name": "bambu-plotter",
+CONN_DEFAULTS = {"ip": "", "serial": "", "code": "", "method": "project_file", "name": "bambudraw",
                  "sd_prefix": "/sdcard/"}
 BUSY_STATES = ("RUNNING", "PAUSE", "PREPARE", "SLICING")
 
@@ -43,7 +57,11 @@ class Session:
     def __init__(self, emit, dialogs=None, config_file=None):
         self.emit = emit
         self.dialogs = dialogs  # open_file() -> path | None, save_file(name) -> path | None
-        self.config_file = Path(config_file) if config_file else CONFIG_DIR / "settings.json"
+        if config_file:
+            self.config_file = Path(config_file)
+        else:
+            self.config_file = CONFIG_DIR / "settings.json"
+            bring_over_old_settings(self.config_file, OLD_CONFIG_DIR / "settings.json")
         cfg = self._read_config()
         self.s = Settings.from_dict(cfg.get("plot"))
         self.conn = {**CONN_DEFAULTS, **cfg.get("printer", {})}
@@ -364,7 +382,7 @@ class Session:
                         last[0] = f
                         self.emit({"type": "upload", "f": f})
 
-                p.send_and_start(text, name=c["name"].strip() or "bambu-plotter", method=c["method"],
+                p.send_and_start(text, name=c["name"].strip() or "bambudraw", method=c["method"],
                                  sd_prefix=c["sd_prefix"], progress=progress, thumbnail=thumb,
                                  seconds=plan.seconds if plan else None)
                 self.emit({"type": "log", "msg": "Sent. The printer should start in a few seconds."})

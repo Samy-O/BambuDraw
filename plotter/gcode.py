@@ -13,7 +13,7 @@ G90
 G0 X{probe_x} Y{probe_y} F{travel_feed} ; over the bed
 G28 Z ; home Z here, with the nozzle as the probe"""
 
-DEFAULT_HEADER = """; Bambu Plotter
+DEFAULT_HEADER = """; BambuDraw
 G21 ; millimetres
 G90 ; absolute coordinates
 """ + HOME_SEQUENCE + """

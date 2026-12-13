@@ -1,6 +1,6 @@
-# PyInstaller build of Bambu Plotter, for Windows, macOS and Linux:
-#     pyinstaller bambu-plotter.spec
-# Output in dist/: "Bambu Plotter/" (a folder with the program), and on macOS "Bambu Plotter.app".
+# PyInstaller build of BambuDraw, for Windows, macOS and Linux:
+#     pyinstaller bambudraw.spec
+# Output in dist/: "BambuDraw/" (a folder with the program), and on macOS "BambuDraw.app".
 # A folder, not a single file: it starts faster and antivirus programs flag it less often.
 import re
 import sys
@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(SPECPATH)
 VERSION = re.search(r'__version__ = "([^"]+)"', (ROOT / "plotter" / "__init__.py").read_text()).group(1)
-NAME = "Bambu Plotter"
+NAME = "BambuDraw"
 MAC = sys.platform == "darwin"
 WINDOWS = sys.platform == "win32"
 
@@ -38,14 +38,14 @@ if MAC:
         coll,
         name=f"{NAME}.app",
         icon=str(ROOT / "assets" / "icon.icns"),
-        bundle_identifier="io.github.samy-o.bambu-plotter",
+        bundle_identifier="io.github.samy-o.bambudraw",
         version=VERSION,
         info_plist={
             "CFBundleShortVersionString": VERSION,
             "CFBundleVersion": VERSION,
             "NSHighResolutionCapable": True,
             # macOS 15+ asks before an app talks to devices on the local network, and blocks it without this text.
-            "NSLocalNetworkUsageDescription": "Bambu Plotter connects to your printer on the local network to send plots.",
+            "NSLocalNetworkUsageDescription": "BambuDraw connects to your printer on the local network to send plots.",
             # the window loads the interface from a small server on 127.0.0.1
             "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
             "LSMinimumSystemVersion": "11.0",

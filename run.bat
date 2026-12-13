@@ -1,8 +1,8 @@
 @echo off
-rem Starts Bambu Plotter on Windows. Creates a Python environment on the first run,
+rem Starts BambuDraw on Windows. Creates a Python environment on the first run,
 rem and reinstalls the dependencies whenever requirements.txt changes.
 setlocal
-set "VENV=%LOCALAPPDATA%\BambuPlotter\venv"
+set "VENV=%LOCALAPPDATA%\BambuDraw\venv"
 set "REQ=%~dp0requirements.txt"
 
 if exist "%VENV%\Scripts\pythonw.exe" goto deps

@@ -1,4 +1,4 @@
-/* Bambu Plotter. Same look as Attractor Plotter: one dark surface, pale ink, hairline controls. */
+/* BambuDraw. Same look as Attractor Plotter: one dark surface, pale ink, hairline controls. */
 :root{
   --bg:#0e1114; --ink:#a8dcff; --muted:#6e8e9f; --line:#27343e;
   --accent:#a8dcff; --accent-ink:#0e1114; --warn:#a8dcff; --warn-bg:#1a2630; --danger:#ff9b8a;
