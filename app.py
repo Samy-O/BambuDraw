@@ -3,7 +3,6 @@
     python app.py            desktop window (pywebview, Edge WebView2 on Windows)
     python app.py --browser  same app in your browser, served on 127.0.0.1 (fallback, and for tests)
 """
-import glob
 import importlib.util
 import json
 import os
@@ -59,21 +58,19 @@ def file_arg():
     return next((a for a in sys.argv[1:] if not a.startswith("--")), None)
 
 
-def no_gpu():
-    """True when Linux gives this user no GPU to draw with: WSL, a VM, a remote desktop, or not in the render group."""
-    return not any(os.access(p, os.R_OK | os.W_OK) for p in glob.glob("/dev/dri/renderD*"))
-
-
 def software_rendering():
-    """Qt's web engine aborts at start when it cannot open the GPU, so draw in software instead. Values already in
-    the environment win, so QTWEBENGINE_CHROMIUM_FLAGS and the others can still be set by hand."""
+    """Draw in software on Linux. Qt's web engine aborts at start when GPU setup fails, which it does with no GPU
+    (WSL, a VM) and on PCs whose graphics libraries differ from those the app bundles. A 2D page needs no GPU.
+    Values already in the environment win; BAMBUDRAW_GPU=1 keeps the GPU."""
+    if os.environ.get("BAMBUDRAW_GPU") == "1":
+        return
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
     os.environ.setdefault("QT_QUICK_BACKEND", "software")
     os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
 
 
 def run_window():
-    if sys.platform.startswith("linux") and no_gpu():
+    if sys.platform.startswith("linux"):
         software_rendering()  # before Qt is imported: it reads these once
     import webview
 
