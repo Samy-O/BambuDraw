@@ -117,7 +117,7 @@ class Printer:
 
     # ---------- MQTT ----------
     def connect(self):
-        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"bambu-plotter-{id(self) & 0xffff:x}")
+        c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"bambudraw-{id(self) & 0xffff:x}")
         c.username_pw_set("bblp", self.code)
         c.tls_set_context(_insecure_context())
         c.tls_insecure_set(True)
@@ -229,7 +229,7 @@ class Printer:
             except OSError:
                 pass
 
-    def send_and_start(self, gcode_text, name="bambu-plotter", method="gcode_file", sd_prefix="/sdcard/",
+    def send_and_start(self, gcode_text, name="bambudraw", method="gcode_file", sd_prefix="/sdcard/",
                        progress=None, thumbnail=None, seconds=None):
         """Upload the G-code and start it. method: 'gcode_file' (plain .gcode) or 'project_file' (.gcode.3mf,
         which can also carry a thumbnail and a time estimate for the printer's screen)."""

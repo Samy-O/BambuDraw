@@ -1,4 +1,4 @@
-"""Bambu Plotter: plot SVGs with a pen on a Bambu Lab A1, over the LAN.
+"""BambuDraw: plot SVGs with a pen on a Bambu Lab A1, over the LAN.
 
     python app.py            desktop window (pywebview, Edge WebView2 on Windows)
     python app.py --browser  same app in your browser, served on 127.0.0.1 (fallback, and for tests)
@@ -12,7 +12,7 @@ from pathlib import Path
 from plotter import __version__
 from plotter.session import Session
 
-APP = "Bambu Plotter"
+APP = "BambuDraw"
 # Bundled files: next to this script, or in PyInstaller's unpacked folder when frozen.
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI = HERE / "ui"

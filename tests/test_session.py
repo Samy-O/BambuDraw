@@ -89,6 +89,18 @@ class SessionTests(unittest.TestCase):
         self.assertEqual((st["pct"], st["remaining"]), (40, 5))  # the printer's own numbers win
         self.s.printer = None
 
+    def test_old_settings_brought_over_once(self):
+        from plotter.session import bring_over_old_settings
+        old = Path(self.tmp.name) / "BambuPlotter" / "settings.json"
+        new = Path(self.tmp.name) / "BambuDraw" / "settings.json"
+        old.parent.mkdir()
+        old.write_text('{"plot": {"min_z": 1.3}}')
+        self.assertTrue(bring_over_old_settings(new, old))
+        self.assertEqual(json.loads(new.read_text())["plot"]["min_z"], 1.3)
+        old.write_text('{"plot": {"min_z": 9}}')
+        self.assertFalse(bring_over_old_settings(new, old))  # never overwrites the new settings
+        self.assertEqual(json.loads(new.read_text())["plot"]["min_z"], 1.3)
+
     def test_settings_persist(self):
         self.s.update({"z_up": 4.5})
         self.s.set_conn({"ip": "10.0.0.2", "bogus": "x"})

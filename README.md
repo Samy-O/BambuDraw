@@ -4,21 +4,23 @@ A small desktop app that plots SVGs with a pen on a Bambu Lab A1, over the local
 
 Open or drop an SVG, choose its layers and its place on the bed, check the preview, and press **Send & plot**. The app uploads the G-code to the printer's SD card, starts it, and shows its progress with Pause, Resume and Stop. You can also open an existing `.gcode` file and send it unchanged.
 
+BambuDraw is an independent project, not made or endorsed by Bambu Lab.
+
 ## Install
 
 Download the file for your system from the [latest release](../../releases/latest).
 
-**Windows 10 or 11:** unzip `BambuPlotter-…-windows-x64.zip` and run `Bambu Plotter.exe` in the `Bambu Plotter` folder. The app is not signed, so Windows SmartScreen warns on the first start: choose **More info**, then **Run anyway**. The window uses Edge WebView2, which comes with Windows.
+**Windows 10 or 11:** unzip `BambuDraw-…-windows-x64.zip` and run `BambuDraw.exe` in the `BambuDraw` folder. The app is not signed, so Windows SmartScreen warns on the first start: choose **More info**, then **Run anyway**. The window uses Edge WebView2, which comes with Windows.
 
-**macOS 11 or later, Apple silicon:** open `BambuPlotter-…-macos-arm64.dmg` and drag the app to Applications. The app is not signed, so macOS refuses to open it at first. Open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. If macOS says the app is damaged, run this in Terminal, then open it again:
+**macOS 11 or later, Apple silicon:** open `BambuDraw-…-macos-arm64.dmg` and drag the app to Applications. The app is not signed, so macOS refuses to open it at first. Open it once, then go to **System Settings → Privacy & Security** and choose **Open Anyway**. If macOS says the app is damaged, run this in Terminal, then open it again:
 
 ```sh
-xattr -dr com.apple.quarantine "/Applications/Bambu Plotter.app"
+xattr -dr com.apple.quarantine "/Applications/BambuDraw.app"
 ```
 
 On the first connection, allow the app to find devices on your local network, or it cannot reach the printer. Intel Macs: run it from source.
 
-**Linux, x64:** extract `BambuPlotter-…-linux-x64.tar.gz` and run `Bambu Plotter/Bambu Plotter`. The window uses Qt, which is included. If it does not start, install the usual desktop libraries Qt needs, for example on Debian or Ubuntu: `sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1 libnss3`.
+**Linux, x64:** extract `BambuDraw-…-linux-x64.tar.gz` and run `BambuDraw/BambuDraw`. The window uses Qt, which is included. If it does not start, install the usual desktop libraries Qt needs, for example on Debian or Ubuntu: `sudo apt install libxcb-cursor0 libxkbcommon-x11-0 libegl1 libnss3`.
 
 ## Printer setup
 
@@ -49,9 +51,11 @@ Settings, including the access code in plain text, are saved a second after each
 
 | System | File |
 |---|---|
-| Windows | `%APPDATA%\BambuPlotter\settings.json` |
-| macOS | `~/Library/Application Support/BambuPlotter/settings.json` |
-| Linux | `~/.config/BambuPlotter/settings.json` |
+| Windows | `%APPDATA%\BambuDraw\settings.json` |
+| macOS | `~/Library/Application Support/BambuDraw/settings.json` |
+| Linux | `~/.config/BambuDraw/settings.json` |
+
+Settings saved by an earlier version, when the app was called Bambu Plotter, are copied over on the first start.
 
 ## Run from source
 
@@ -77,7 +81,7 @@ Build the app for the system you are on with PyInstaller. The result is in `dist
 
 ```sh
 python -m pip install -r requirements-build.txt
-python -m PyInstaller bambu-plotter.spec
+python -m PyInstaller bambudraw.spec
 ```
 
 `python tools/make_icon.py` redraws the icons in `assets/`.
@@ -90,7 +94,7 @@ GitHub Actions builds Windows, macOS and Linux packages when a version tag is pu
 2. Tag that commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
 3. The workflow builds and tests the three packages, then creates a draft release with them. Check it on GitHub and publish it.
 
-**Run workflow** in the Actions tab builds the packages without releasing: they appear as downloads on the run.
+Pull requests that change the app or its build also build the three packages, without releasing, and so does **Run workflow** in the Actions tab. The packages appear as downloads on the run.
 
 ## Code layout
 
@@ -104,7 +108,11 @@ GitHub Actions builds Windows, macOS and Linux packages when a version tag is pu
 | `plotter/gcode.py` | placement, stroke order, homing, G-code, progress markers, time estimate |
 | `plotter/printer.py` | FTPS upload (port 990) and MQTT control (port 8883) |
 | `plotter/thumbnail.py` | the picture of the plot shown on the printer's screen |
-| `bambu-plotter.spec` | the PyInstaller build |
+| `bambudraw.spec` | the PyInstaller build |
 | `tools/make_icon.py`, `assets/` | the app icon |
 
 Nothing under `plotter/` uses the window.
+
+## License
+
+[MIT](LICENSE). The bundled JetBrains Mono font is under the [SIL Open Font License](ui/fonts/OFL.txt).

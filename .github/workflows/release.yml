@@ -3,12 +3,23 @@
 # To release: set __version__ in plotter/__init__.py, merge, then push a tag with the same version:
 #     git tag v0.1.0 && git push origin v0.1.0
 # The release is created as a draft: check it on GitHub, then publish it.
-# "Run workflow" in the Actions tab builds the three packages without releasing (they appear as run artifacts).
+# Pull requests that touch the app or its build also build the three packages, without releasing, so a change
+# that breaks a build shows before it is merged. "Run workflow" in the Actions tab does the same by hand.
+# The packages appear as downloads on the run.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - "app.py"
+      - "plotter/**"
+      - "ui/**"
+      - "assets/**"
+      - "bambudraw.spec"
+      - "requirements*.txt"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
@@ -54,20 +65,20 @@ jobs:
         run: python -m unittest tests.test_core tests.test_session
 
       - name: Build
-        run: python -m PyInstaller --noconfirm bambu-plotter.spec
+        run: python -m PyInstaller --noconfirm bambudraw.spec
 
       - name: Smoke test the built app
         # Starts the frozen app in browser mode and checks it serves the page, its font, and its API.
         run: |
           case "${{ matrix.target }}" in
-            windows-*) APP="dist/Bambu Plotter/Bambu Plotter.exe" ;;
-            macos-*)   APP="dist/Bambu Plotter.app/Contents/MacOS/Bambu Plotter" ;;
-            linux-*)   APP="dist/Bambu Plotter/Bambu Plotter" ;;
+            windows-*) APP="dist/BambuDraw/BambuDraw.exe" ;;
+            macos-*)   APP="dist/BambuDraw.app/Contents/MacOS/BambuDraw" ;;
+            linux-*)   APP="dist/BambuDraw/BambuDraw" ;;
           esac
           "$APP" --browser --no-open --port=8811 &
           PID=$!
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8811/ > /dev/null && break; sleep 1; done
-          curl -sf http://127.0.0.1:8811/ | grep -q "Bambu Plotter"
+          curl -sf http://127.0.0.1:8811/ | grep -q "BambuDraw"
           curl -sf -o /dev/null http://127.0.0.1:8811/fonts/JetBrainsMono-latin.woff2
           curl -sf -X POST -d '[]' http://127.0.0.1:8811/api/init | grep -q '"settings"'
           kill $PID || true
@@ -75,16 +86,16 @@ jobs:
 
       - name: Package
         run: |
-          NAME="BambuPlotter-$VERSION-${{ matrix.target }}"
+          NAME="BambuDraw-$VERSION-${{ matrix.target }}"
           mkdir -p out
           case "${{ matrix.target }}" in
             windows-*)
-              python -c "import shutil; shutil.make_archive('out/$NAME', 'zip', 'dist', 'Bambu Plotter')" ;;
+              python -c "import shutil; shutil.make_archive('out/$NAME', 'zip', 'dist', 'BambuDraw')" ;;
             macos-*)
-              mkdir dmg && cp -R "dist/Bambu Plotter.app" dmg/ && ln -s /Applications dmg/Applications
-              hdiutil create -volname "Bambu Plotter" -srcfolder dmg -ov -format UDZO "out/$NAME.dmg" ;;
+              mkdir dmg && cp -R "dist/BambuDraw.app" dmg/ && ln -s /Applications dmg/Applications
+              hdiutil create -volname "BambuDraw" -srcfolder dmg -ov -format UDZO "out/$NAME.dmg" ;;
             linux-*)
-              tar -czf "out/$NAME.tar.gz" -C dist "Bambu Plotter" ;;
+              tar -czf "out/$NAME.tar.gz" -C dist "BambuDraw" ;;
           esac
           ls -la out
 
@@ -110,4 +121,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/* --draft --title "Bambu Plotter ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release create "$GITHUB_REF_NAME" out/* --draft --title "BambuDraw ${GITHUB_REF_NAME#v}" --generate-notes

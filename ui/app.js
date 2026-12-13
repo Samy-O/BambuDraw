@@ -1,4 +1,4 @@
-// Bambu Plotter page. Talks to plotter/session.py: through pywebview in the desktop window,
+// BambuDraw page. Talks to plotter/session.py: through pywebview in the desktop window,
 // or over HTTP when served by `app.py --browser` (the URL then ends in #http).
 'use strict';
 const $ = id => document.getElementById(id);
