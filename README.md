@@ -1,4 +1,4 @@
-# Bambu Plotter
+# BambuDraw Plotter for Bambu A1
 
 A small desktop app that plots SVGs with a pen on a Bambu Lab A1, over the local network. It sends only your own G-code: no purge line, no bed levelling, no heating. It looks like its sibling, [Attractor Plotter](https://github.com/Samy-O/attractor-plotter-gazer), and reads its SVG exports as they are.
 
