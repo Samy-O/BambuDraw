@@ -177,6 +177,25 @@ class PlanTests(unittest.TestCase):
         s = Settings(z_up=7)
         self.assertEqual(Settings.from_dict({**s.to_dict(), "unknown": 1}).z_up, 7)
 
+    def test_old_default_header_and_footer_are_upgraded(self):
+        # as saved by the first version: plain G28, and parked at the end of X by the filament cutter
+        saved = {"header": "; Bambu Plotter\nG21 ; millimetres\nG90 ; absolute coordinates\n"
+                           "G28 ; home all axes. Replace this if homing would hit the pen\nG0 Z{z_up} F{z_feed} ; pen up\n",
+                 "footer": "G0 Z{z_park} F{z_feed} ; lift the pen clear\n"
+                           "G0 X{bed_w} Y{bed_h} F{travel_feed} ; move out of the way\nM400 ; wait for the moves to finish\n"}
+        s = Settings.from_dict(saved)
+        self.assertEqual((s.header, s.footer), (Settings().header, Settings().footer))
+        g = build_plan([[(10, 10), (20, 20)]], 100, 100, Settings.from_dict(saved)).gcode
+        self.assertIn("G28 X Y", g)
+        self.assertNotIn("\nG28 ;", g)
+        self.assertIn("G0 X128 Y256", g)
+        self.assertNotIn("X256 Y256", g)
+
+    def test_edited_header_and_footer_are_kept(self):
+        mine = {"header": "; mine\nG28 X Y\n", "footer": "G0 X0 Y0\n"}
+        s = Settings.from_dict(mine)
+        self.assertEqual((s.header, s.footer), (mine["header"], mine["footer"]))
+
 
 class FakeClient:
     def __init__(self):
