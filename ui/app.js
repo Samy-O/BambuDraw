@@ -30,6 +30,7 @@ window.onPy = onPy;
 const state = {
   settings: {}, defaults: {}, conn: {}, drawing: null, kind: null,
   result: null, status: { conn: 'off' }, upload: null, sending: false,
+  paperAt: null, // centre of the paper outline on the bed, once dragged; else the middle of the bed
 };
 let seq = 0;
 
@@ -199,15 +200,30 @@ const cv = $('cv'), ctx = cv.getContext('2d');
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 function render() { drawPreview(); renderStats(); renderButtons(); }
 
-// Paper outline, to help place the sheet: centred on the drawing's page, or on the bed with nothing loaded.
-// Sizes in mm, width along X (left to right) and height along Y (front to back), as the preview shows them.
+// Paper outline, to help place the sheet. It stays where it is on the bed (centred to start, state.paperAt is its
+// centre once dragged) and the drawing is moved over it. Sizes in mm, width along X (left to right) and height
+// along Y (front to back), as the preview shows them.
 const PAPERS = { a4p: ['A4', 210, 297], a4l: ['A4', 297, 210] };
-function paperRect(r, bed) {
+function bedSize() { const r = state.result; return r ? r.bed : [state.settings.bed_w || 256, state.settings.bed_h || 256]; }
+function paperRect() {
   const p = PAPERS[$('paper').value];
   if (!p) return null;
-  const [name, w, h] = p;
-  const [cx, cy] = r && r.page ? [r.page[0] + r.page[2] / 2, r.page[1] + r.page[3] / 2] : [bed[0] / 2, bed[1] / 2];
+  const [name, w, h] = p, bed = bedSize();
+  let [cx, cy] = state.paperAt || [bed[0] / 2, bed[1] / 2];
+  if (drag && drag.what === 'paper') { cx += drag.dx; cy += drag.dy; }
   return { name, x: cx - w / 2, y: cy - h / 2, w, h };
+}
+
+// Dragging on the preview: the drawing (inside its page) or the paper. Offsets in mm, rounded to 0.5 mm.
+let drag = null, view = null;
+const toBed = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left - view.ox) / view.k, (view.oy - (e.clientY - b.top)) / view.k]; };
+const inside = (p, x, y, w, h) => p[0] >= x && p[0] <= x + w && p[1] >= y && p[1] <= y + h;
+function grabbable(p) {
+  const r = state.result;
+  if (r && r.page && state.kind !== 'gcode' && inside(p, ...r.page)) return 'drawing';
+  const pr = paperRect();
+  if (pr && inside(p, pr.x, pr.y, pr.w, pr.h)) return 'paper';
+  return null;
 }
 
 function drawPreview() {
@@ -216,15 +232,21 @@ function drawPreview() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, rect.width, rect.height);
   const ink = css('--ink'), line = css('--line'), muted = css('--muted');
-  const bed = r ? r.bed : [state.settings.bed_w || 256, state.settings.bed_h || 256];
-  // the view fits the bed, and the paper where it hangs over the bed
-  const paper = paperRect(r, bed);
+  const bed = bedSize();
+  // the view fits the bed, and the paper where it hangs over the bed; kept still while dragging
+  const paper = paperRect();
   const x0 = paper ? Math.min(0, paper.x) : 0, x1 = paper ? Math.max(bed[0], paper.x + paper.w) : bed[0];
   const y0 = paper ? Math.min(0, paper.y) : 0, y1 = paper ? Math.max(bed[1], paper.y + paper.h) : bed[1];
-  const pad = 28, k = Math.min((rect.width - 2 * pad) / (x1 - x0), (rect.height - 2 * pad - 16) / (y1 - y0));
-  if (!(k > 0)) return;
-  const ox = rect.width / 2 - (x0 + x1) / 2 * k, oy = (rect.height - 16) / 2 + (y0 + y1) / 2 * k;
+  if (!drag) {
+    const pad = 28, k = Math.min((rect.width - 2 * pad) / (x1 - x0), (rect.height - 2 * pad - 16) / (y1 - y0));
+    if (!(k > 0)) return;
+    view = { k, ox: rect.width / 2 - (x0 + x1) / 2 * k, oy: (rect.height - 16) / 2 + (y0 + y1) / 2 * k, y0 };
+  }
+  const { k, ox, oy } = view;
   const X = x => ox + x * k, Y = y => oy - y * k;
+  // the drawing, shifted while it is dragged
+  const [ddx, ddy] = drag && drag.what === 'drawing' ? [drag.dx, drag.dy] : [0, 0];
+  const XD = x => X(x + ddx), YD = y => Y(y + ddy);
 
   // bed: a faint plate with a 50 mm grid
   ctx.fillStyle = ink + '08'; // ink at 3% opacity
@@ -238,7 +260,7 @@ function drawPreview() {
   ctx.strokeRect(Math.round(X(0)) + .5, Math.round(Y(bed[1])) + .5, Math.round(bed[0] * k), Math.round(bed[1] * k));
   ctx.fillStyle = muted; ctx.font = '500 11px ' + css('--mono');
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  const below = Y(y0) + 7; // under the bed, or under the paper where it hangs over the front
+  const below = Y(view.y0) + 7; // under the bed, or under the paper where it hangs over the front
   ctx.fillText('FRONT', X(bed[0] / 2), below);
   ctx.textAlign = 'left'; ctx.fillText('0,0', X(0), below);
   ctx.textAlign = 'right'; ctx.fillText(num(bed[0]) + ' mm', X(bed[0]), below);
@@ -258,25 +280,71 @@ function drawPreview() {
     ctx.fillText(state.kind ? 'Nothing to draw' : 'Drop an SVG here', X(bed[0] / 2), Y(bed[1] / 2));
     return;
   }
-  if (r.page) { // the page, dashed
+  if (r.page && $('showPage').checked) { // the page, dashed
     const [px, py, pw, ph] = r.page;
     ctx.strokeStyle = muted; ctx.globalAlpha = .7; ctx.setLineDash([4, 4]);
-    ctx.strokeRect(X(px), Y(py + ph), pw * k, ph * k);
+    ctx.strokeRect(XD(px), YD(py + ph), pw * k, ph * k);
     ctx.setLineDash([]); ctx.globalAlpha = 1;
   }
   if ($('showTravel').checked && r.travels.length) {
     ctx.strokeStyle = muted; ctx.globalAlpha = .6; ctx.setLineDash([2, 3]); ctx.beginPath();
-    r.travels.forEach(t => { ctx.moveTo(X(t[0]), Y(t[1])); ctx.lineTo(X(t[2]), Y(t[3])); });
+    r.travels.forEach(t => { ctx.moveTo(XD(t[0]), YD(t[1])); ctx.lineTo(XD(t[2]), YD(t[3])); });
     ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
   }
   const on = state.drawing ? state.drawing.layers.filter(L => L.on) : [];
   ctx.strokeStyle = on.length === 1 && on[0].color && on[0].color.toLowerCase() !== '#000000' && on[0].color.toLowerCase() !== '#000' ? on[0].color : ink;
   ctx.lineWidth = 1; ctx.lineJoin = ctx.lineCap = 'round';
   ctx.beginPath();
-  r.strokes.forEach(s => { ctx.moveTo(X(s[0]), Y(s[1])); for (let i = 2; i < s.length; i += 2) ctx.lineTo(X(s[i]), Y(s[i + 1])); });
+  r.strokes.forEach(s => { ctx.moveTo(XD(s[0]), YD(s[1])); for (let i = 2; i < s.length; i += 2) ctx.lineTo(XD(s[i]), YD(s[i + 1])); });
   ctx.stroke();
 }
 new ResizeObserver(() => requestAnimationFrame(drawPreview)).observe($('bench'));
+
+// drag to move: the drawing sets the page corner (and turns off centring), the paper its own position
+const half = v => Math.round(v * 2) / 2;
+cv.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !view) return;
+  const p = toBed(e), what = grabbable(p);
+  if (!what) return;
+  drag = { what, start: p, dx: 0, dy: 0 };
+  cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; e.preventDefault();
+});
+cv.addEventListener('pointermove', e => {
+  if (!view) return;
+  const p = toBed(e);
+  if (!drag) { cv.style.cursor = grabbable(p) ? 'grab' : ''; return; }
+  drag.dx = half(p[0] - drag.start[0]); drag.dy = half(p[1] - drag.start[1]);
+  drawPreview(); renderStats();
+});
+function endDrag(e, cancel) {
+  if (!drag) return;
+  const d = drag; drag = null;
+  cv.style.cursor = view && grabbable(toBed(e)) ? 'grab' : '';
+  if (cancel || (!d.dx && !d.dy)) { render(); return; }
+  if (d.what === 'paper') {
+    const bed = bedSize(), [cx, cy] = state.paperAt || [bed[0] / 2, bed[1] / 2];
+    state.paperAt = [cx + d.dx, cy + d.dy];
+    api.set_ui({ paper_at: state.paperAt });
+    render();
+    return;
+  }
+  // the drawing: show it where it was dropped until the new plan arrives
+  const r = state.result, [x, y] = [half(r.page[0] + d.dx), half(r.page[1] + d.dy)];
+  r.page = [x, y, r.page[2], r.page[3]];
+  r.strokes = r.strokes.map(s => s.map((v, i) => v + (i % 2 ? d.dy : d.dx)));
+  r.travels = r.travels.map(t => [t[0] + d.dx, t[1] + d.dy, t[2] + d.dx, t[3] + d.dy]);
+  $('center').checked = false; syncCenter();
+  $('ox').value = num(x); $('oy').value = num(y);
+  render();
+  say(`Page corner at X ${num(x)}, Y ${num(y)} mm.`);
+  scheduleUpdate(0);
+}
+cv.addEventListener('pointerup', e => endDrag(e, false));
+cv.addEventListener('pointercancel', e => endDrag(e, true));
+cv.addEventListener('dblclick', e => { // double-click the paper: back to the middle of the bed
+  if (!view || grabbable(toBed(e)) !== 'paper') return;
+  state.paperAt = null; api.set_ui({ paper_at: null }); render();
+});
 
 function renderStats() {
   const r = state.result, box = $('stats'); box.textContent = '';
@@ -298,7 +366,7 @@ function renderStats() {
       [fmtTime(st.seconds), 'estimated time']);
     if (st.nozzle) items.push([`${st.nozzle[0].toFixed(0)}–${st.nozzle[2].toFixed(0)} · ${st.nozzle[1].toFixed(0)}–${st.nozzle[3].toFixed(0)}`, 'nozzle X · Y range']);
   }
-  const paper = paperRect(r, r.bed);
+  const paper = paperRect();
   if (paper) items.push([`${paper.x.toFixed(0)}–${(paper.x + paper.w).toFixed(0)} · ${paper.y.toFixed(0)}–${(paper.y + paper.h).toFixed(0)}`, `${paper.name} edges, X · Y on the bed`]);
   items.forEach(([a, b]) => { const d = el('div', 'stat'), x = el('b'), y = el('small'); x.textContent = a; y.textContent = b; d.append(x, y); box.append(d); });
 }
@@ -397,6 +465,7 @@ function wire() {
   });
   $('showTravel').addEventListener('change', () => { render(); api.set_ui({ show_travel: $('showTravel').checked }); });
   $('paper').addEventListener('change', () => { render(); api.set_ui({ paper: $('paper').value }); });
+  $('showPage').addEventListener('change', () => { render(); api.set_ui({ show_page: $('showPage').checked }); });
 
   // printer
   document.querySelectorAll('[data-conn]').forEach(i => i.addEventListener('change', () => api.set_conn(readConn())));
@@ -454,7 +523,10 @@ function wire() {
   document.querySelectorAll('[data-conn]').forEach(i => { i.value = init.conn[i.dataset.conn] ?? ''; });
   $('method')._refresh();
   $('showTravel').checked = !!(init.ui && init.ui.show_travel);
+  $('showPage').checked = !(init.ui && init.ui.show_page === false); // shown unless turned off
   $('paper').value = (init.ui && PAPERS[init.ui.paper]) ? init.ui.paper : '';
+  const at = init.ui && init.ui.paper_at;
+  state.paperAt = Array.isArray(at) && at.length === 2 && at.every(Number.isFinite) ? at : null;
   enhanceSelect($('paper'));
   state.status = init.status;
   wire();
