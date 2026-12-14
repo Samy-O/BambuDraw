@@ -92,7 +92,7 @@ GitHub Actions builds Windows, macOS and Linux packages when a version tag is pu
 
 1. Set `__version__` in `plotter/__init__.py`, for example `0.2.0`, and merge it to `main`.
 2. Tag that commit and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
-3. The workflow builds and tests the three packages, then creates a draft release with them. Check it on GitHub and publish it.
+3. The workflow builds and tests the three packages (`.github/workflows/build.yml`). As soon as the Windows and Linux packages are ready it creates a draft release with them: check it on GitHub and publish it. GitHub's Mac machines can be queued for a long time, so the macOS package is added to the release when its build finishes, also after the release is published.
 
 Pull requests that change the app or its build also build the three packages, without releasing, and so does **Run workflow** in the Actions tab. The packages appear as downloads on the run.
 
