@@ -136,6 +136,8 @@ input[type=checkbox]:focus-visible{outline:2.2px solid var(--ink);outline-offset
 .stat small{color:var(--muted);font-size:13.2px}
 .actions{display:flex;gap:8.8px;flex-wrap:wrap;align-items:center;justify-content:center}
 .actions .check{margin:0 0 0 8.8px;color:var(--muted);font-size:13.2px}
+.actions .dd{width:172px}
+.actions .ddBtn{padding:6.6px 8.8px;font-size:13.2px;color:var(--muted)}
 .status{color:var(--muted);font-size:14.3px;min-height:1.4em;flex-basis:100%;text-align:center}
 
 /* job: progress of an upload or a plot */

@@ -198,6 +198,18 @@ function syncFillRow() { // offer fill-only shapes only when a layer that is on 
 const cv = $('cv'), ctx = cv.getContext('2d');
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 function render() { drawPreview(); renderStats(); renderButtons(); }
+
+// Paper outline, to help place the sheet: centred on the drawing's page, or on the bed with nothing loaded.
+// Sizes in mm, width along X (left to right) and height along Y (front to back), as the preview shows them.
+const PAPERS = { a4p: ['A4', 210, 297], a4l: ['A4', 297, 210] };
+function paperRect(r, bed) {
+  const p = PAPERS[$('paper').value];
+  if (!p) return null;
+  const [name, w, h] = p;
+  const [cx, cy] = r && r.page ? [r.page[0] + r.page[2] / 2, r.page[1] + r.page[3] / 2] : [bed[0] / 2, bed[1] / 2];
+  return { name, x: cx - w / 2, y: cy - h / 2, w, h };
+}
+
 function drawPreview() {
   const r = state.result, rect = $('bench').getBoundingClientRect(), dpr = devicePixelRatio || 1;
   cv.width = Math.max(1, Math.round(rect.width * dpr)); cv.height = Math.max(1, Math.round(rect.height * dpr));
@@ -205,9 +217,13 @@ function drawPreview() {
   ctx.clearRect(0, 0, rect.width, rect.height);
   const ink = css('--ink'), line = css('--line'), muted = css('--muted');
   const bed = r ? r.bed : [state.settings.bed_w || 256, state.settings.bed_h || 256];
-  const pad = 28, k = Math.min((rect.width - 2 * pad) / bed[0], (rect.height - 2 * pad - 16) / bed[1]);
+  // the view fits the bed, and the paper where it hangs over the bed
+  const paper = paperRect(r, bed);
+  const x0 = paper ? Math.min(0, paper.x) : 0, x1 = paper ? Math.max(bed[0], paper.x + paper.w) : bed[0];
+  const y0 = paper ? Math.min(0, paper.y) : 0, y1 = paper ? Math.max(bed[1], paper.y + paper.h) : bed[1];
+  const pad = 28, k = Math.min((rect.width - 2 * pad) / (x1 - x0), (rect.height - 2 * pad - 16) / (y1 - y0));
   if (!(k > 0)) return;
-  const ox = (rect.width - bed[0] * k) / 2, oy = (rect.height - 16 + bed[1] * k) / 2;
+  const ox = rect.width / 2 - (x0 + x1) / 2 * k, oy = (rect.height - 16) / 2 + (y0 + y1) / 2 * k;
   const X = x => ox + x * k, Y = y => oy - y * k;
 
   // bed: a faint plate with a 50 mm grid
@@ -222,9 +238,20 @@ function drawPreview() {
   ctx.strokeRect(Math.round(X(0)) + .5, Math.round(Y(bed[1])) + .5, Math.round(bed[0] * k), Math.round(bed[1] * k));
   ctx.fillStyle = muted; ctx.font = '500 11px ' + css('--mono');
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  ctx.fillText('FRONT', X(bed[0] / 2), Y(0) + 7);
-  ctx.textAlign = 'left'; ctx.fillText('0,0', X(0), Y(0) + 7);
-  ctx.textAlign = 'right'; ctx.fillText(num(bed[0]) + ' mm', X(bed[0]), Y(0) + 7);
+  const below = Y(y0) + 7; // under the bed, or under the paper where it hangs over the front
+  ctx.fillText('FRONT', X(bed[0] / 2), below);
+  ctx.textAlign = 'left'; ctx.fillText('0,0', X(0), below);
+  ctx.textAlign = 'right'; ctx.fillText(num(bed[0]) + ' mm', X(bed[0]), below);
+
+  if (paper) { // the sheet: faintly filled, solid edge, named in its corner
+    const px = X(paper.x), py = Y(paper.y + paper.h), pw = paper.w * k, ph = paper.h * k;
+    ctx.fillStyle = '#ffffff08'; ctx.fillRect(px, py, pw, ph);
+    ctx.strokeStyle = ink; ctx.globalAlpha = .5; ctx.lineWidth = 1.5;
+    ctx.strokeRect(px, py, pw, ph);
+    ctx.globalAlpha = .75; ctx.fillStyle = ink; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(`${paper.name} ${paper.w} × ${paper.h}`, px + 6, py + 5);
+    ctx.globalAlpha = 1; ctx.lineWidth = 1;
+  }
 
   if (!r || (!r.strokes.length && !r.page)) {
     ctx.fillStyle = muted; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '400 14px ' + css('--sans');
@@ -271,6 +298,8 @@ function renderStats() {
       [fmtTime(st.seconds), 'estimated time']);
     if (st.nozzle) items.push([`${st.nozzle[0].toFixed(0)}–${st.nozzle[2].toFixed(0)} · ${st.nozzle[1].toFixed(0)}–${st.nozzle[3].toFixed(0)}`, 'nozzle X · Y range']);
   }
+  const paper = paperRect(r, r.bed);
+  if (paper) items.push([`${paper.x.toFixed(0)}–${(paper.x + paper.w).toFixed(0)} · ${paper.y.toFixed(0)}–${(paper.y + paper.h).toFixed(0)}`, `${paper.name} edges, X · Y on the bed`]);
   items.forEach(([a, b]) => { const d = el('div', 'stat'), x = el('b'), y = el('small'); x.textContent = a; y.textContent = b; d.append(x, y); box.append(d); });
 }
 
@@ -367,6 +396,7 @@ function wire() {
     scheduleUpdate(0);
   });
   $('showTravel').addEventListener('change', () => { render(); api.set_ui({ show_travel: $('showTravel').checked }); });
+  $('paper').addEventListener('change', () => { render(); api.set_ui({ paper: $('paper').value }); });
 
   // printer
   document.querySelectorAll('[data-conn]').forEach(i => i.addEventListener('change', () => api.set_conn(readConn())));
@@ -424,6 +454,8 @@ function wire() {
   document.querySelectorAll('[data-conn]').forEach(i => { i.value = init.conn[i.dataset.conn] ?? ''; });
   $('method')._refresh();
   $('showTravel').checked = !!(init.ui && init.ui.show_travel);
+  $('paper').value = (init.ui && PAPERS[init.ui.paper]) ? init.ui.paper : '';
+  enhanceSelect($('paper'));
   state.status = init.status;
   wire();
   renderPrinter();
