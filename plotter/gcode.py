@@ -20,10 +20,27 @@ G90 ; absolute coordinates
 G0 Z{z_up} F{z_feed} ; pen up
 """
 
+# Park in the middle of X: at the end of X the head sits by the A1's filament cutter, and the next plot's homing
+# then knocks it. Y at the far end brings the bed forward, so the paper is easy to take.
 DEFAULT_FOOTER = """G0 Z{z_park} F{z_feed} ; lift the pen clear
-G0 X{bed_w} Y{bed_h} F{travel_feed} ; move out of the way
+G0 X{mid_x} Y{bed_h} F{travel_feed} ; middle of X, away from the filament cutter; bed forward
 M400 ; wait for the moves to finish
 """
+
+# Earlier defaults. Settings save the header and footer, so a saved copy of one of these is replaced by the
+# current default when loaded; one the user edited is kept.
+OLD_HEADERS = [
+    # first version: plain G28 homes Z with the nozzle off the bed
+    "; Bambu Plotter\nG21 ; millimetres\nG90 ; absolute coordinates\n"
+    "G28 ; home all axes. Replace this if homing would hit the pen\nG0 Z{z_up} F{z_feed} ; pen up\n",
+    "; Bambu Plotter\nG21 ; millimetres\nG90 ; absolute coordinates\n" + HOME_SEQUENCE
+    + "\nG0 Z{z_up} F{z_feed} ; pen up\n",
+]
+OLD_FOOTERS = [
+    # parked at the end of X, by the filament cutter
+    "G0 Z{z_park} F{z_feed} ; lift the pen clear\nG0 X{bed_w} Y{bed_h} F{travel_feed} ; move out of the way\n"
+    "M400 ; wait for the moves to finish\n",
+]
 
 
 @dataclass
@@ -54,6 +71,10 @@ class Settings:
     @classmethod
     def from_dict(cls, d):
         known = {k: v for k, v in (d or {}).items() if k in cls.__dataclass_fields__}
+        if known.get("header") in OLD_HEADERS:
+            known["header"] = DEFAULT_HEADER
+        if known.get("footer") in OLD_FOOTERS:
+            known["footer"] = DEFAULT_FOOTER
         return cls(**known)
 
     def to_dict(self):
@@ -183,7 +204,7 @@ def fill_template(text, values):
 def template_values(s):
     return {"z_up": s.z_up, "z_down": s.z_down, "z_park": s.z_up + 10, "z_feed": s.z_speed * 60,
             "travel_feed": s.travel_speed * 60, "draw_feed": s.draw_speed * 60,
-            "bed_w": s.bed_w, "bed_h": s.bed_h, "probe_x": s.probe_x, "probe_y": s.probe_y}
+            "bed_w": s.bed_w, "bed_h": s.bed_h, "mid_x": s.bed_w / 2, "probe_x": s.probe_x, "probe_y": s.probe_y}
 
 
 def home_gcode(s):
