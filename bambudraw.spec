@@ -57,6 +57,11 @@ exe = EXE(
 )
 coll = COLLECT(exe, a.binaries, a.datas, name=NAME, upx=False)
 
+if WINDOWS:
+    # .NET reads <exe>.config from next to the program: see the comment in the file
+    import shutil
+    shutil.copy(ROOT / "assets" / f"{NAME}.exe.config", Path(DISTPATH) / NAME / f"{NAME}.exe.config")
+
 if MAC:
     app = BUNDLE(
         coll,

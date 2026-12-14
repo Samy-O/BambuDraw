@@ -167,10 +167,25 @@ def run_browser(port=8765, open_browser=True):
         session.close()
 
 
+def check_gui():
+    """For the release workflow: load what the window needs without opening it. Exit code 0 if it loads."""
+    try:
+        if sys.platform == "win32":
+            import clr  # noqa: F401  .NET and Python.Runtime.dll, which a downloaded zip can block
+            import webview.platforms.winforms  # noqa: F401
+        say("gui ok")
+        return 0
+    except Exception as e:
+        say(f"gui failed: {e}")
+        return 1
+
+
 def main():
     if "--version" in sys.argv:
         say(__version__)
         return
+    if "--check-gui" in sys.argv:
+        sys.exit(check_gui())
     if "--browser" in sys.argv:
         port = next((int(a.split("=", 1)[1]) for a in sys.argv if a.startswith("--port=")), 8765)
         run_browser(port, open_browser="--no-open" not in sys.argv)
