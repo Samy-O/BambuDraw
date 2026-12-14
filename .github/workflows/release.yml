@@ -97,6 +97,23 @@ jobs:
           kill $PID || true
           echo "smoke test passed"
 
+      - name: Smoke test the Windows window toolkit, as downloaded
+        # A zip downloaded with a browser and extracted marks its files as coming from the internet; .NET then
+        # refused to load Python.Runtime.dll and the window could not open. Mark them the same way and check the
+        # toolkit loads (BambuDraw.exe.config allows it).
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\BambuDraw -Recurse -File | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
+          # started directly, not through the shell, which would ask before running a downloaded file
+          $si = [System.Diagnostics.ProcessStartInfo]::new((Resolve-Path dist\BambuDraw\BambuDraw.exe).Path, '--check-gui')
+          $si.UseShellExecute = $false
+          $p = [System.Diagnostics.Process]::Start($si)
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); Write-Error "--check-gui did not finish"; exit 1 }
+          if ($p.ExitCode -ne 0) { Write-Error "The window toolkit did not load (exit code $($p.ExitCode))"; exit 1 }
+          Get-ChildItem dist\BambuDraw -Recurse -File | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Stream Zone.Identifier }
+          "toolkit test passed"
+
       - name: Smoke test the Linux window
         # Opens the real window on a virtual screen, after removing the libraries the app bundles from the system,
         # so it only passes if the app starts with what it carries. There is no GPU here, as in WSL or a VM.
