@@ -15,7 +15,7 @@ LINUX = sys.platform.startswith("linux")
 
 # Libraries Qt's window and web engine load on Linux that a desktop may not have: without them the app exits before
 # its window opens. Bundled, so it starts without installing anything. Install them on the build machine first
-# (see .github/workflows/release.yml); the build stops if one is missing.
+# (see .github/workflows/build.yml); the build stops if one is missing.
 LINUX_LIBS = ["libwayland-server.so.0", "libxkbcommon-x11.so.0", "libxcb-cursor.so.0", "libxcb-icccm.so.4",
               "libxcb-image.so.0", "libxcb-keysyms.so.1", "libxcb-render-util.so.0", "libxcb-shape.so.0",
               "libxcb-util.so.1", "libxcb-xkb.so.1"]
