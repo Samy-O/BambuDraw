@@ -214,7 +214,7 @@ function paperRect() {
   return { name, x: cx - w / 2, y: cy - h / 2, w, h };
 }
 
-// Dragging on the preview: the drawing (inside its page) or the paper. Offsets in mm, rounded to 0.5 mm.
+// Dragging on the preview: the drawing (inside its page) or the paper. Offsets in mm.
 let drag = null, view = null;
 const toBed = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left - view.ox) / view.k, (view.oy - (e.clientY - b.top)) / view.k]; };
 const inside = (p, x, y, w, h) => p[0] >= x && p[0] <= x + w && p[1] >= y && p[1] <= y + h;
@@ -224,6 +224,32 @@ function grabbable(p) {
   const pr = paperRect();
   if (pr && inside(p, pr.x, pr.y, pr.w, pr.h)) return 'paper';
   return null;
+}
+
+// Snapping, one axis at a time, so a corner snaps when both do: the near edge, middle and far edge of what is dragged
+// meet the same edge or middle of the targets. All are [start, size] in mm. Returns the new start and where the
+// guide line goes, or null when nothing is within `tol`.
+function snapAxis(start, size, targets, tol) {
+  let best = null;
+  targets.forEach(([s, n]) => [0, .5, 1].forEach(f => {
+    const at = s + f * n, pos = at - f * size, d = Math.abs(pos - start);
+    if (d <= tol && (!best || d < best.d - 1e-6)) best = { pos, at, d };
+  }));
+  return best;
+}
+const SNAP_PX = 8, DRAG_PX = 3; // reach of a snap, and how far the pointer moves before a press is a drag
+function dragTo(p, free) {
+  const [x, y, w, h] = drag.base, bed = bedSize(), r = state.result;
+  const mx = p[0] - drag.start[0], my = p[1] - drag.start[1];
+  if (!drag.moved && Math.hypot(mx, my) * view.k < DRAG_PX) return;
+  drag.moved = true;
+  const other = drag.what === 'drawing' ? paperRect() : r && r.page ? { x: r.page[0], y: r.page[1], w: r.page[2], h: r.page[3] } : null;
+  const tx = [[0, bed[0]]], ty = [[0, bed[1]]];
+  if (other) { tx.unshift([other.x, other.w]); ty.unshift([other.y, other.h]); }
+  const tol = free ? -1 : SNAP_PX / view.k;
+  const sx = snapAxis(x + mx, w, tx, tol), sy = snapAxis(y + my, h, ty, tol);
+  drag.dx = (sx ? sx.pos : half(x + mx)) - x; drag.dy = (sy ? sy.pos : half(y + my)) - y;
+  drag.guides = [sx ? sx.at : null, sy ? sy.at : null];
 }
 
 function drawPreview() {
@@ -247,6 +273,14 @@ function drawPreview() {
   // the drawing, shifted while it is dragged
   const [ddx, ddy] = drag && drag.what === 'drawing' ? [drag.dx, drag.dy] : [0, 0];
   const XD = x => X(x + ddx), YD = y => Y(y + ddy);
+
+  // centre lines of a sheet or page, dash-dot as on a technical drawing
+  const centreLines = (x, y, w, h, color, alpha) => {
+    ctx.strokeStyle = color; ctx.globalAlpha = alpha; ctx.lineWidth = 1; ctx.setLineDash([10, 4, 2, 4]); ctx.beginPath();
+    ctx.moveTo(X(x + w / 2), Y(y)); ctx.lineTo(X(x + w / 2), Y(y + h));
+    ctx.moveTo(X(x), Y(y + h / 2)); ctx.lineTo(X(x + w), Y(y + h / 2));
+    ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+  };
 
   // bed: a faint plate with a 50 mm grid
   ctx.fillStyle = ink + '08'; // ink at 3% opacity
@@ -273,11 +307,13 @@ function drawPreview() {
     ctx.globalAlpha = .75; ctx.fillStyle = ink; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(`${paper.name} ${paper.w} × ${paper.h}`, px + 6, py + 5);
     ctx.globalAlpha = 1; ctx.lineWidth = 1;
+    if ($('paperLines').checked) centreLines(paper.x, paper.y, paper.w, paper.h, ink, .45);
   }
 
   if (!r || (!r.strokes.length && !r.page)) {
     ctx.fillStyle = muted; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '400 14px ' + css('--sans');
     ctx.fillText(state.kind ? 'Nothing to draw' : 'Drop an SVG here', X(bed[0] / 2), Y(bed[1] / 2));
+    drawGuides();
     return;
   }
   if (r.page && $('showPage').checked) { // the page, dashed
@@ -286,6 +322,7 @@ function drawPreview() {
     ctx.strokeRect(XD(px), YD(py + ph), pw * k, ph * k);
     ctx.setLineDash([]); ctx.globalAlpha = 1;
   }
+  if (r.page && $('pageLines').checked) centreLines(r.page[0] + ddx, r.page[1] + ddy, r.page[2], r.page[3], muted, .9);
   if ($('showTravel').checked && r.travels.length) {
     ctx.strokeStyle = muted; ctx.globalAlpha = .6; ctx.setLineDash([2, 3]); ctx.beginPath();
     r.travels.forEach(t => { ctx.moveTo(XD(t[0]), YD(t[1])); ctx.lineTo(XD(t[2]), YD(t[3])); });
@@ -297,23 +334,36 @@ function drawPreview() {
   ctx.beginPath();
   r.strokes.forEach(s => { ctx.moveTo(XD(s[0]), YD(s[1])); for (let i = 2; i < s.length; i += 2) ctx.lineTo(XD(s[i]), YD(s[i + 1])); });
   ctx.stroke();
+  drawGuides();
+
+  function drawGuides() { // what the dragged sheet or page is snapped to, across the whole preview
+    if (!drag || !drag.guides) return;
+    const [gx, gy] = drag.guides;
+    ctx.strokeStyle = css('--danger'); ctx.lineWidth = 1; ctx.beginPath();
+    if (gx !== null) { ctx.moveTo(X(gx), 0); ctx.lineTo(X(gx), rect.height); }
+    if (gy !== null) { ctx.moveTo(0, Y(gy)); ctx.lineTo(rect.width, Y(gy)); }
+    ctx.stroke();
+  }
 }
 new ResizeObserver(() => requestAnimationFrame(drawPreview)).observe($('bench'));
 
-// drag to move: the drawing sets the page corner (and turns off centring), the paper its own position
+// drag to move: the drawing sets the page corner (and turns off centring), the paper its own position. It snaps,
+// or moves in 0.5 mm steps; Shift moves freely.
 const half = v => Math.round(v * 2) / 2;
 cv.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !view) return;
   const p = toBed(e), what = grabbable(p);
   if (!what) return;
-  drag = { what, start: p, dx: 0, dy: 0 };
+  const pr = paperRect();
+  drag = { what, start: p, dx: 0, dy: 0, moved: false, guides: null,
+    base: what === 'drawing' ? [...state.result.page] : [pr.x, pr.y, pr.w, pr.h] };
   cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; e.preventDefault();
 });
 cv.addEventListener('pointermove', e => {
   if (!view) return;
   const p = toBed(e);
   if (!drag) { cv.style.cursor = grabbable(p) ? 'grab' : ''; return; }
-  drag.dx = half(p[0] - drag.start[0]); drag.dy = half(p[1] - drag.start[1]);
+  dragTo(p, e.shiftKey);
   drawPreview(); renderStats();
 });
 function endDrag(e, cancel) {
@@ -329,7 +379,7 @@ function endDrag(e, cancel) {
     return;
   }
   // the drawing: show it where it was dropped until the new plan arrives
-  const r = state.result, [x, y] = [half(r.page[0] + d.dx), half(r.page[1] + d.dy)];
+  const r = state.result, [x, y] = [r.page[0] + d.dx, r.page[1] + d.dy];
   r.page = [x, y, r.page[2], r.page[3]];
   r.strokes = r.strokes.map(s => s.map((v, i) => v + (i % 2 ? d.dy : d.dx)));
   r.travels = r.travels.map(t => [t[0] + d.dx, t[1] + d.dy, t[2] + d.dx, t[3] + d.dy]);
@@ -464,6 +514,8 @@ function wire() {
   $('showTravel').addEventListener('change', () => { render(); api.set_ui({ show_travel: $('showTravel').checked }); });
   $('paper').addEventListener('change', () => { render(); api.set_ui({ paper: $('paper').value }); });
   $('centerPaper').addEventListener('click', centerPaper);
+  $('pageLines').addEventListener('change', () => { render(); api.set_ui({ page_lines: $('pageLines').checked }); });
+  $('paperLines').addEventListener('change', () => { render(); api.set_ui({ paper_lines: $('paperLines').checked }); });
   $('showPage').addEventListener('change', () => { render(); api.set_ui({ show_page: $('showPage').checked }); });
 
   // printer
@@ -523,6 +575,8 @@ function wire() {
   $('method')._refresh();
   $('showTravel').checked = !!(init.ui && init.ui.show_travel);
   $('showPage').checked = !(init.ui && init.ui.show_page === false); // shown unless turned off
+  $('pageLines').checked = !(init.ui && init.ui.page_lines === false);
+  $('paperLines').checked = !(init.ui && init.ui.paper_lines === false);
   $('paper').value = (init.ui && PAPERS[init.ui.paper]) ? init.ui.paper : '';
   const at = init.ui && init.ui.paper_at;
   state.paperAt = Array.isArray(at) && at.length === 2 && at.every(Number.isFinite) ? at : null;
