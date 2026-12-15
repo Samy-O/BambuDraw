@@ -54,6 +54,35 @@ class SessionTests(unittest.TestCase):
         self.assertIn("Connect", self.s.jog("home")["error"])
         self.assertIn("error", self.s.connect({"ip": "", "serial": "", "code": ""}))
 
+    def test_out_of_reach_says_why(self):
+        self.s.load_text("a.svg", ATTRACTOR_SVG)
+        r = self.s.update({"center": False, "origin_y": 200, "pen_dy": -20})
+        self.assertTrue(r["oob"])
+        self.assertIn("pen offset (Y -20 mm)", self.s.check_send()["error"])
+        self.assertIn(self.s.check_send()["error"], r["notes"])
+
+    def test_trace_page_stays_over_the_bed(self):
+        sent = []
+
+        class FakePrinter:
+            connected, state = True, {}
+            gcode_line = staticmethod(sent.append)
+        self.s.printer = FakePrinter()
+        self.s.load_text("a.svg", ATTRACTOR_SVG)
+        r = self.s.update({"center": False, "origin_x": 5, "pen_dy": -20})
+        back = 236 - r["page"][3]  # the page's back edge at the limit of the pen's reach
+        self.s.update({"origin_y": back + 10})
+        err = self.s.jog("outline")["error"]
+        self.assertIn("10 mm past the back edge of the bed, because of the pen offset (Y -20 mm): the page is on", err)
+        self.assertEqual(sent, [])
+        self.s.update({"origin_y": back + 0.004})  # positions are rounded to 0.01 mm
+        self.assertEqual(self.s.jog("outline"), {"ok": True})
+        self.assertEqual(len(sent), 1)
+        self.s.update({"origin_y": 0, "pen_dy": 0, "origin_x": -3})
+        self.assertIn("The page goes 3 mm past the left edge", self.s.jog("outline")["error"])
+        self.assertEqual(len(sent), 1)
+        self.s.printer = None
+
     def test_low_nozzle_refused(self):
         self.s.load_text("a.svg", ATTRACTOR_SVG)
         r = self.s.update({"z_down": 0.5, "min_z": 1})

@@ -120,6 +120,37 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(strokes), 2)
         self.assertEqual(strokes[0][0], (-10, 105))
 
+    def test_allow_for_pen_offset(self):
+        from plotter.gcode import reach
+        s = Settings(pen_dy=-20)
+        self.assertEqual(reach(s), (0, 0, 256, 236))
+        self.assertEqual(reach(Settings(pen_dx=5, pen_dy=10)), (5, 10, 251, 246))
+        square = [[(0, 0), (230, 230)]]
+        self.assertTrue(build_plan(square, 230, 230, s).out_of_bounds)  # centred on the bed: pen at 13-243
+        s.allow_offset = True
+        plan = build_plan(square, 230, 230, s)
+        self.assertEqual(plan.page, (13, 3, 230, 230))
+        self.assertFalse(plan.out_of_bounds)
+        s.scale = fit_scale(300, 300, s)
+        plan = build_plan([[(0, 0), (300, 300)]], 300, 300, s)
+        self.assertFalse(plan.out_of_bounds)
+        self.assertGreater(plan.page[3], 225)  # 236 less the two margins
+
+    def test_bounds_message(self):
+        def msg(size, **kw):
+            return build_plan([[(0, 0), (size, size)]], size, size, Settings(**kw)).bounds_message
+        self.assertEqual(msg(100), "")
+        m = msg(230, pen_dy=-20)
+        self.assertIn("7 mm past the back edge of the bed, because of the pen offset (Y -20 mm)", m)
+        self.assertIn("the drawing is on the bed", m)
+        self.assertIn("Move it 7 mm toward the front, or turn on \u201cAllow for the pen offset\u201d", m)
+        m = msg(100, center=False, origin_x=160, origin_y=-3)
+        self.assertEqual(m, "The drawing goes 4 mm past the right edge and 3 mm past the front edge of the bed. "
+                            "Move it 4 mm to the left and 3 mm toward the back.")
+        self.assertIn("too large", msg(300))
+        self.assertIn("too large", msg(300, pen_dy=-20))
+        self.assertNotIn("too large", msg(240, pen_dy=-20))
+
     def test_homing_order(self):
         from plotter.gcode import home_gcode
         s = Settings(probe_x=100, probe_y=90)

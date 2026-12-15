@@ -30,6 +30,7 @@ window.onPy = onPy;
 const state = {
   settings: {}, defaults: {}, conn: {}, drawing: null, kind: null,
   result: null, status: { conn: 'off' }, upload: null, sending: false,
+  paperAt: null, // centre of the paper outline on the bed, once dragged; else the middle of the bed
 };
 let seq = 0;
 
@@ -62,7 +63,7 @@ function ask(title, body, ok = 'OK') {
 }
 async function call(name, ...args) {
   const r = await api[name](...args);
-  if (r && r.error) { say(r.error); log(r.error); }
+  if (r && r.error) { say(r.error, Math.max(5000, r.error.length * 60)); log(r.error); } // long ones stay longer
   return r;
 }
 
@@ -197,18 +198,99 @@ function syncFillRow() { // offer fill-only shapes only when a layer that is on 
 /* ---------- preview ---------- */
 const cv = $('cv'), ctx = cv.getContext('2d');
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
-function render() { drawPreview(); renderStats(); renderButtons(); }
+function render() { drawPreview(); renderStats(); renderButtons(); $('centerPaper').disabled = !$('paper').value || !state.paperAt; }
+
+// Paper outline, to help place the sheet. It stays where it is on the bed (centred to start, state.paperAt is its
+// centre once dragged) and the drawing is moved over it. Sizes in mm, width along X (left to right) and height
+// along Y (front to back), as the preview shows them.
+const PAPERS = { a4p: ['A4', 210, 297], a4l: ['A4', 297, 210] };
+function bedSize() { const r = state.result; return r ? r.bed : [state.settings.bed_w || 256, state.settings.bed_h || 256]; }
+// Where the pen can draw, [x, y, w, h]: the nozzle has to stay over the bed, so the pen offset takes a strip away
+// (as reach() in gcode.py). Null when the whole bed is in reach, and for G-code files, which are sent as is.
+function reachRect() {
+  const { pen_dx: dx = 0, pen_dy: dy = 0 } = state.settings, [w, h] = bedSize();
+  if (state.kind === 'gcode' || (!dx && !dy)) return null;
+  const x = Math.max(0, dx), y = Math.max(0, dy), rw = w + Math.min(0, dx) - x, rh = h + Math.min(0, dy) - y;
+  return rw > 0 && rh > 0 ? [x, y, rw, rh] : null;
+}
+function paperRect() {
+  const p = PAPERS[$('paper').value];
+  if (!p) return null;
+  const [name, w, h] = p, bed = bedSize();
+  let [cx, cy] = state.paperAt || [bed[0] / 2, bed[1] / 2];
+  if (drag && drag.what === 'paper') { cx += drag.dx; cy += drag.dy; }
+  return { name, x: cx - w / 2, y: cy - h / 2, w, h };
+}
+
+// Dragging on the preview: the drawing (inside its page) or the paper. Offsets in mm.
+let drag = null, view = null;
+const toBed = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left - view.ox) / view.k, (view.oy - (e.clientY - b.top)) / view.k]; };
+const inside = (p, x, y, w, h) => p[0] >= x && p[0] <= x + w && p[1] >= y && p[1] <= y + h;
+function grabbable(p) {
+  const r = state.result;
+  if (r && r.page && state.kind !== 'gcode' && inside(p, ...r.page)) return 'drawing';
+  const pr = paperRect();
+  if (pr && inside(p, pr.x, pr.y, pr.w, pr.h)) return 'paper';
+  return null;
+}
+
+// Snapping, one axis at a time, so a corner snaps when both do: the near edge, middle and far edge of what is dragged
+// meet the same edge or middle of the targets. All are [start, size] in mm. Returns the new start and where the
+// guide line goes, or null when nothing is within `tol`.
+function snapAxis(start, size, targets, tol) {
+  let best = null;
+  targets.forEach(([s, n]) => [0, .5, 1].forEach(f => {
+    const at = s + f * n, pos = at - f * size, d = Math.abs(pos - start);
+    if (d <= tol && (!best || d < best.d - 1e-6)) best = { pos, at, d };
+  }));
+  return best;
+}
+const SNAP_PX = 8, DRAG_PX = 3; // reach of a snap, and how far the pointer moves before a press is a drag
+function dragTo(p, free) {
+  const [x, y, w, h] = drag.base, bed = bedSize(), r = state.result;
+  const mx = p[0] - drag.start[0], my = p[1] - drag.start[1];
+  if (!drag.moved && Math.hypot(mx, my) * view.k < DRAG_PX) return;
+  drag.moved = true;
+  const other = drag.what === 'drawing' ? paperRect() : r && r.page ? { x: r.page[0], y: r.page[1], w: r.page[2], h: r.page[3] } : null;
+  const tx = [[0, bed[0]]], ty = [[0, bed[1]]];
+  const reach = drag.what === 'drawing' && reachRect();
+  if (reach) { tx.push([reach[0], reach[2]]); ty.push([reach[1], reach[3]]); }
+  if (other) { tx.unshift([other.x, other.w]); ty.unshift([other.y, other.h]); }
+  const tol = free ? -1 : SNAP_PX / view.k;
+  const sx = snapAxis(x + mx, w, tx, tol), sy = snapAxis(y + my, h, ty, tol);
+  drag.dx = (sx ? sx.pos : half(x + mx)) - x; drag.dy = (sy ? sy.pos : half(y + my)) - y;
+  drag.guides = [sx ? sx.at : null, sy ? sy.at : null];
+}
+
 function drawPreview() {
   const r = state.result, rect = $('bench').getBoundingClientRect(), dpr = devicePixelRatio || 1;
   cv.width = Math.max(1, Math.round(rect.width * dpr)); cv.height = Math.max(1, Math.round(rect.height * dpr));
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, rect.width, rect.height);
   const ink = css('--ink'), line = css('--line'), muted = css('--muted');
-  const bed = r ? r.bed : [state.settings.bed_w || 256, state.settings.bed_h || 256];
-  const pad = 28, k = Math.min((rect.width - 2 * pad) / bed[0], (rect.height - 2 * pad - 16) / bed[1]);
-  if (!(k > 0)) return;
-  const ox = (rect.width - bed[0] * k) / 2, oy = (rect.height - 16 + bed[1] * k) / 2;
+  const bed = bedSize();
+  // the view fits the bed, and the paper where it hangs over the bed; kept still while dragging
+  const paper = paperRect();
+  const x0 = paper ? Math.min(0, paper.x) : 0, x1 = paper ? Math.max(bed[0], paper.x + paper.w) : bed[0];
+  const y0 = paper ? Math.min(0, paper.y) : 0, y1 = paper ? Math.max(bed[1], paper.y + paper.h) : bed[1];
+  if (!drag) {
+    const pad = 28, k = Math.min((rect.width - 2 * pad) / (x1 - x0), (rect.height - 2 * pad - 16) / (y1 - y0));
+    if (!(k > 0)) return;
+    view = { k, ox: rect.width / 2 - (x0 + x1) / 2 * k, oy: (rect.height - 16) / 2 + (y0 + y1) / 2 * k, y0 };
+  }
+  const { k, ox, oy } = view;
   const X = x => ox + x * k, Y = y => oy - y * k;
+  // the drawing, shifted while it is dragged
+  const [ddx, ddy] = drag && drag.what === 'drawing' ? [drag.dx, drag.dy] : [0, 0];
+  const XD = x => X(x + ddx), YD = y => Y(y + ddy);
+
+  // centre lines of a sheet or page, dash-dot as on a technical drawing
+  const centreLines = (x, y, w, h, color, alpha) => {
+    ctx.strokeStyle = color; ctx.globalAlpha = alpha; ctx.lineWidth = 1; ctx.setLineDash([10, 4, 2, 4]); ctx.beginPath();
+    ctx.moveTo(X(x + w / 2), Y(y)); ctx.lineTo(X(x + w / 2), Y(y + h));
+    ctx.moveTo(X(x), Y(y + h / 2)); ctx.lineTo(X(x + w), Y(y + h / 2));
+    ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+  };
 
   // bed: a faint plate with a 50 mm grid
   ctx.fillStyle = ink + '08'; // ink at 3% opacity
@@ -218,38 +300,120 @@ function drawPreview() {
   for (let v = 50; v < bed[0]; v += 50) { ctx.moveTo(Math.round(X(v)) + .5, Y(0)); ctx.lineTo(Math.round(X(v)) + .5, Y(bed[1])); }
   for (let v = 50; v < bed[1]; v += 50) { ctx.moveTo(X(0), Math.round(Y(v)) + .5); ctx.lineTo(X(bed[0]), Math.round(Y(v)) + .5); }
   ctx.setLineDash([1, 4]); ctx.stroke(); ctx.setLineDash([]);
-  ctx.strokeStyle = r && r.oob ? css('--danger') : line;
+  const reach = reachRect();
+  if (reach) { // hatch what the pen cannot reach, and mark the limit
+    const [ax, ay, aw, ah] = reach, left = X(0), top = Y(bed[1]), bw = bed[0] * k, bh = bed[1] * k;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(left, top, bw, bh); ctx.rect(X(ax), Y(ay + ah), aw * k, ah * k); ctx.clip('evenodd');
+    ctx.strokeStyle = muted; ctx.globalAlpha = .45; ctx.beginPath();
+    for (let d = 0; d < bw + bh; d += 8) { ctx.moveTo(left + d, top); ctx.lineTo(left + d - bh, top + bh); }
+    ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = r && r.oob ? css('--danger') : muted;
+    ctx.strokeRect(X(ax), Y(ay + ah), aw * k, ah * k);
+  }
+  ctx.strokeStyle = r && r.oob && !reach ? css('--danger') : line;
   ctx.strokeRect(Math.round(X(0)) + .5, Math.round(Y(bed[1])) + .5, Math.round(bed[0] * k), Math.round(bed[1] * k));
   ctx.fillStyle = muted; ctx.font = '500 11px ' + css('--mono');
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  ctx.fillText('FRONT', X(bed[0] / 2), Y(0) + 7);
-  ctx.textAlign = 'left'; ctx.fillText('0,0', X(0), Y(0) + 7);
-  ctx.textAlign = 'right'; ctx.fillText(num(bed[0]) + ' mm', X(bed[0]), Y(0) + 7);
+  const below = Y(view.y0) + 7; // under the bed, or under the paper where it hangs over the front
+  ctx.fillText('FRONT', X(bed[0] / 2), below);
+  ctx.textAlign = 'left'; ctx.fillText('0,0', X(0), below);
+  ctx.textAlign = 'right'; ctx.fillText(num(bed[0]) + ' mm', X(bed[0]), below);
+
+  if (paper) { // the sheet: faintly filled, solid edge, named in its corner
+    const px = X(paper.x), py = Y(paper.y + paper.h), pw = paper.w * k, ph = paper.h * k;
+    ctx.fillStyle = '#ffffff08'; ctx.fillRect(px, py, pw, ph);
+    ctx.strokeStyle = ink; ctx.globalAlpha = .5; ctx.lineWidth = 1.5;
+    ctx.strokeRect(px, py, pw, ph);
+    ctx.globalAlpha = .75; ctx.fillStyle = ink; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(`${paper.name} ${paper.w} × ${paper.h}`, px + 6, py + 5);
+    ctx.globalAlpha = 1; ctx.lineWidth = 1;
+    if ($('paperLines').checked) centreLines(paper.x, paper.y, paper.w, paper.h, ink, .45);
+  }
 
   if (!r || (!r.strokes.length && !r.page)) {
     ctx.fillStyle = muted; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '400 14px ' + css('--sans');
     ctx.fillText(state.kind ? 'Nothing to draw' : 'Drop an SVG here', X(bed[0] / 2), Y(bed[1] / 2));
+    drawGuides();
     return;
   }
-  if (r.page) { // the page, dashed
+  if (r.page && $('showPage').checked) { // the page, dashed
     const [px, py, pw, ph] = r.page;
     ctx.strokeStyle = muted; ctx.globalAlpha = .7; ctx.setLineDash([4, 4]);
-    ctx.strokeRect(X(px), Y(py + ph), pw * k, ph * k);
+    ctx.strokeRect(XD(px), YD(py + ph), pw * k, ph * k);
     ctx.setLineDash([]); ctx.globalAlpha = 1;
   }
+  if (r.page && $('pageLines').checked) centreLines(r.page[0] + ddx, r.page[1] + ddy, r.page[2], r.page[3], muted, .9);
   if ($('showTravel').checked && r.travels.length) {
     ctx.strokeStyle = muted; ctx.globalAlpha = .6; ctx.setLineDash([2, 3]); ctx.beginPath();
-    r.travels.forEach(t => { ctx.moveTo(X(t[0]), Y(t[1])); ctx.lineTo(X(t[2]), Y(t[3])); });
+    r.travels.forEach(t => { ctx.moveTo(XD(t[0]), YD(t[1])); ctx.lineTo(XD(t[2]), YD(t[3])); });
     ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
   }
   const on = state.drawing ? state.drawing.layers.filter(L => L.on) : [];
   ctx.strokeStyle = on.length === 1 && on[0].color && on[0].color.toLowerCase() !== '#000000' && on[0].color.toLowerCase() !== '#000' ? on[0].color : ink;
   ctx.lineWidth = 1; ctx.lineJoin = ctx.lineCap = 'round';
   ctx.beginPath();
-  r.strokes.forEach(s => { ctx.moveTo(X(s[0]), Y(s[1])); for (let i = 2; i < s.length; i += 2) ctx.lineTo(X(s[i]), Y(s[i + 1])); });
+  r.strokes.forEach(s => { ctx.moveTo(XD(s[0]), YD(s[1])); for (let i = 2; i < s.length; i += 2) ctx.lineTo(XD(s[i]), YD(s[i + 1])); });
   ctx.stroke();
+  drawGuides();
+
+  function drawGuides() { // what the dragged sheet or page is snapped to, across the whole preview
+    if (!drag || !drag.guides) return;
+    const [gx, gy] = drag.guides;
+    ctx.strokeStyle = css('--danger'); ctx.lineWidth = 1; ctx.beginPath();
+    if (gx !== null) { ctx.moveTo(X(gx), 0); ctx.lineTo(X(gx), rect.height); }
+    if (gy !== null) { ctx.moveTo(0, Y(gy)); ctx.lineTo(rect.width, Y(gy)); }
+    ctx.stroke();
+  }
 }
 new ResizeObserver(() => requestAnimationFrame(drawPreview)).observe($('bench'));
+
+// drag to move: the drawing sets the page corner (and turns off centring), the paper its own position. It snaps,
+// or moves in 0.5 mm steps; Shift moves freely.
+const half = v => Math.round(v * 2) / 2;
+cv.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !view) return;
+  const p = toBed(e), what = grabbable(p);
+  if (!what) return;
+  const pr = paperRect();
+  drag = { what, start: p, dx: 0, dy: 0, moved: false, guides: null,
+    base: what === 'drawing' ? [...state.result.page] : [pr.x, pr.y, pr.w, pr.h] };
+  cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; e.preventDefault();
+});
+cv.addEventListener('pointermove', e => {
+  if (!view) return;
+  const p = toBed(e);
+  if (!drag) { cv.style.cursor = grabbable(p) ? 'grab' : ''; return; }
+  dragTo(p, e.shiftKey);
+  drawPreview(); renderStats();
+});
+function endDrag(e, cancel) {
+  if (!drag) return;
+  const d = drag; drag = null;
+  cv.style.cursor = view && grabbable(toBed(e)) ? 'grab' : '';
+  if (cancel || (!d.dx && !d.dy)) { render(); return; }
+  if (d.what === 'paper') {
+    const bed = bedSize(), [cx, cy] = state.paperAt || [bed[0] / 2, bed[1] / 2];
+    state.paperAt = [cx + d.dx, cy + d.dy];
+    api.set_ui({ paper_at: state.paperAt });
+    render();
+    return;
+  }
+  // the drawing: show it where it was dropped until the new plan arrives
+  const r = state.result, [x, y] = [r.page[0] + d.dx, r.page[1] + d.dy];
+  r.page = [x, y, r.page[2], r.page[3]];
+  r.strokes = r.strokes.map(s => s.map((v, i) => v + (i % 2 ? d.dy : d.dx)));
+  r.travels = r.travels.map(t => [t[0] + d.dx, t[1] + d.dy, t[2] + d.dx, t[3] + d.dy]);
+  $('center').checked = false; syncCenter();
+  $('ox').value = num(x); $('oy').value = num(y);
+  render();
+  say(`Page corner at X ${num(x)}, Y ${num(y)} mm.`);
+  scheduleUpdate(0);
+}
+cv.addEventListener('pointerup', e => endDrag(e, false));
+cv.addEventListener('pointercancel', e => endDrag(e, true));
+function centerPaper() { state.paperAt = null; api.set_ui({ paper_at: null }); render(); }
+cv.addEventListener('dblclick', e => { if (view && grabbable(toBed(e)) === 'paper') centerPaper(); });
 
 function renderStats() {
   const r = state.result, box = $('stats'); box.textContent = '';
@@ -271,6 +435,8 @@ function renderStats() {
       [fmtTime(st.seconds), 'estimated time']);
     if (st.nozzle) items.push([`${st.nozzle[0].toFixed(0)}–${st.nozzle[2].toFixed(0)} · ${st.nozzle[1].toFixed(0)}–${st.nozzle[3].toFixed(0)}`, 'nozzle X · Y range']);
   }
+  const paper = paperRect();
+  if (paper) items.push([`${paper.x.toFixed(0)}–${(paper.x + paper.w).toFixed(0)} · ${paper.y.toFixed(0)}–${(paper.y + paper.h).toFixed(0)}`, `${paper.name} edges, X · Y on the bed`]);
   items.forEach(([a, b]) => { const d = el('div', 'stat'), x = el('b'), y = el('small'); x.textContent = a; y.textContent = b; d.append(x, y); box.append(d); });
 }
 
@@ -322,7 +488,7 @@ function renderButtons() {
   const low = !!(r && r.too_low);
   $('send').disabled = busy || !hasPlot || low;
   $('save').disabled = !hasPlot;
-  $('send').title = !hasPlot ? 'Open a drawing first' : low ? 'The nozzle would go below Min Z' : s.conn !== 'connected' ? 'Connect to the printer first (Printer, in the side panel)' : '';
+  $('send').title = !hasPlot ? 'Open a drawing first' : low ? 'The nozzle would go below Min Z' : s.conn !== 'connected' ? 'Connect to the printer first (Printer, on the right)' : '';
 }
 function readConn() {
   const c = {};
@@ -367,6 +533,11 @@ function wire() {
     scheduleUpdate(0);
   });
   $('showTravel').addEventListener('change', () => { render(); api.set_ui({ show_travel: $('showTravel').checked }); });
+  $('paper').addEventListener('change', () => { render(); api.set_ui({ paper: $('paper').value }); });
+  $('centerPaper').addEventListener('click', centerPaper);
+  $('pageLines').addEventListener('change', () => { render(); api.set_ui({ page_lines: $('pageLines').checked }); });
+  $('paperLines').addEventListener('change', () => { render(); api.set_ui({ paper_lines: $('paperLines').checked }); });
+  $('showPage').addEventListener('change', () => { render(); api.set_ui({ show_page: $('showPage').checked }); });
 
   // printer
   document.querySelectorAll('[data-conn]').forEach(i => i.addEventListener('change', () => api.set_conn(readConn())));
@@ -424,6 +595,13 @@ function wire() {
   document.querySelectorAll('[data-conn]').forEach(i => { i.value = init.conn[i.dataset.conn] ?? ''; });
   $('method')._refresh();
   $('showTravel').checked = !!(init.ui && init.ui.show_travel);
+  $('showPage').checked = !(init.ui && init.ui.show_page === false); // shown unless turned off
+  $('pageLines').checked = !(init.ui && init.ui.page_lines === false);
+  $('paperLines').checked = !(init.ui && init.ui.paper_lines === false);
+  $('paper').value = (init.ui && PAPERS[init.ui.paper]) ? init.ui.paper : '';
+  const at = init.ui && init.ui.paper_at;
+  state.paperAt = Array.isArray(at) && at.length === 2 && at.every(Number.isFinite) ? at : null;
+  enhanceSelect($('paper'));
   state.status = init.status;
   wire();
   renderPrinter();

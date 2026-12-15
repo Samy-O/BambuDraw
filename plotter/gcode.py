@@ -52,6 +52,7 @@ class Settings:
     center: bool = True          # centre the page on the bed
     origin_x: float = 0.0        # else: bed position of the page's bottom-left corner
     origin_y: float = 0.0
+    allow_offset: bool = False   # centre and fit in the part of the bed the pen can reach, see reach()
     fit_margin: float = 5.0      # margin kept by "Fit to bed"
     z_down: float = 2.0          # nozzle height while the pen touches the paper
     z_up: float = 5.0
@@ -96,6 +97,7 @@ class Plan:
     nozzle_max: tuple = (0.0, 0.0)
     notes: list = field(default_factory=list)
     too_low: list = field(default_factory=list)  # (line number, z) of moves below min_z
+    bounds_message: str = ""  # what is out of bounds, by how much, and what to do
 
 
 def placed_page_size(page_w, page_h, s):
@@ -104,12 +106,28 @@ def placed_page_size(page_w, page_h, s):
     return w * k, h * k
 
 
+BOUNDS_TOL = 0.01  # mm past the edge of the bed that still counts as on it: positions are rounded to this
+
+
+def reach(s):
+    """Where the pen can draw: (x, y, w, h) of the bed positions the pen gets to with the nozzle over the bed.
+    A pen 20 mm in front of the nozzle cannot reach the back 20 mm."""
+    x, y = max(0.0, s.pen_dx), max(0.0, s.pen_dy)
+    return x, y, s.bed_w + min(0.0, s.pen_dx) - x, s.bed_h + min(0.0, s.pen_dy) - y
+
+
+def placing_area(s):
+    """The area used by "Centre on bed" and "Fit to bed"."""
+    return reach(s) if s.allow_offset else (0.0, 0.0, s.bed_w, s.bed_h)
+
+
 def fit_scale(page_w, page_h, s):
-    """Largest scale, in percent, that fits the page on the bed inside the fit margin."""
+    """Largest scale, in percent, that fits the page in the placing area inside the fit margin."""
     w, h = placed_page_size(page_w, page_h, Settings(rotate=s.rotate, scale=100.0))
     if w <= 0 or h <= 0:
         return 100.0
-    avail_w, avail_h = s.bed_w - 2 * s.fit_margin, s.bed_h - 2 * s.fit_margin
+    _, _, area_w, area_h = placing_area(s)
+    avail_w, avail_h = area_w - 2 * s.fit_margin, area_h - 2 * s.fit_margin
     return max(1.0, math.floor(min(avail_w / w, avail_h / h) * 1000) / 10)
 
 
@@ -118,7 +136,8 @@ def place(strokes, page_w, page_h, s):
     k = s.scale / 100.0
     w, h = placed_page_size(page_w, page_h, s)
     if s.center:
-        ox, oy = (s.bed_w - w) / 2, (s.bed_h - h) / 2
+        ax, ay, aw, ah = placing_area(s)
+        ox, oy = ax + (aw - w) / 2, ay + (ah - h) / 2
     else:
         ox, oy = s.origin_x, s.origin_y
     out = []
@@ -272,17 +291,52 @@ def build_plan(strokes, page_w, page_h, s):
     lines.append("M73 P100 R0")
     gcode = "\n".join(lines) + "\n"
     has = lo[0] != math.inf
-    oob = has and (lo[0] < -1e-6 or lo[1] < -1e-6 or hi[0] > s.bed_w + 1e-6 or hi[1] > s.bed_h + 1e-6)
+    message = bounds_message(lo, hi, page, s) if has else ""
+    oob = bool(message)
     plan = Plan(placed, travels, page, gcode, draw_len, travel_len, lifts, seconds, oob,
                 tuple(lo) if has else (0.0, 0.0), tuple(hi) if has else (0.0, 0.0))
     if oob:
-        plan.notes.append("Part of the drawing is outside the bed. Lower the scale, use Fit, or move it.")
+        plan.bounds_message = message
+        plan.notes.append(plan.bounds_message)
     if not placed:
         plan.notes.append("Nothing to draw: no visible stroked shapes in the selected layers.")
     plan.too_low = too_low(gcode, s.min_z)
     if plan.too_low:
         plan.notes.insert(0, too_low_message(plan.too_low, s.min_z))
     return plan
+
+
+def bounds_message(lo, hi, page, s, what="drawing"):
+    """Why the nozzle cannot go from lo to hi, and what to do about it. Empty when that stays over the bed.
+    what: the thing being drawn or traced."""
+    def mm(v):
+        return f"{math.ceil(v * 10 - 1e-6) / 10:g} mm"
+
+    def past(lo, hi):  # (side, how far past it, where to move the drawing)
+        sides = [("left", -lo[0], "to the right"), ("right", hi[0] - s.bed_w, "to the left"),
+                 ("front", -lo[1], "toward the back"), ("back", hi[1] - s.bed_h, "toward the front")]
+        return [x for x in sides if x[1] > BOUNDS_TOL]
+
+    out = past(lo, hi)
+    if not out:
+        return ""
+    where = " and ".join(f"{mm(d)} past the {side} edge" for side, d, _ in out)
+    offset = " ".join(f"{axis} {v:g}" for axis, v in (("X", s.pen_dx), ("Y", s.pen_dy)) if v)
+    option = "\u201cAllow for the pen offset\u201d"
+    _, _, reach_w, reach_h = reach(s)
+    if offset:
+        pen = past((lo[0] + s.pen_dx, lo[1] + s.pen_dy), (hi[0] + s.pen_dx, hi[1] + s.pen_dy))
+        why = (f"The nozzle would go {where} of the bed, because of the pen offset ({offset} mm)"
+               + (". " if pen else f": the {what} is on the bed, but partly out of the pen's reach. "))
+    else:
+        why = f"The {what} goes {where} of the bed. "
+    if hi[0] - lo[0] > s.bed_w + BOUNDS_TOL or hi[1] - lo[1] > s.bed_h + BOUNDS_TOL or len({m for _, _, m in out}) > 2:
+        fix = "It is too large: lower the scale, or use Fit to bed"
+        return why + fix + (f" with {option} turned on." if offset and not s.allow_offset else ".")
+    fix = "Move it " + " and ".join(f"{mm(d)} {move}" for _, d, move in out)
+    if offset and s.center and not s.allow_offset and page[2] <= reach_w and page[3] <= reach_h:
+        fix += f", or turn on {option} in Placement"
+    return why + fix + "."
 
 
 def with_progress(body, total):

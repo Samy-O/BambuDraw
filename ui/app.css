@@ -9,9 +9,9 @@
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:15.4px/1.45 var(--sans);display:flex;flex-direction:column;user-select:none;-webkit-user-select:none}
 input,textarea,.log{user-select:text;-webkit-user-select:text}
-.app{flex:1;min-height:0;display:grid;grid-template-columns:374px minmax(0,1fr)}
+.app{flex:1;min-height:0;display:grid;grid-template-columns:var(--side) minmax(0,1fr) var(--side);--side:clamp(290px,24vw,374px)}
 
-/* ---------- side panel ---------- */
+/* ---------- side panels: drawing, paper and pen on the left, printer and G-code on the right ---------- */
 .panel{overflow:auto;padding:0 17.6px 22px;scrollbar-width:thin;scrollbar-color:transparent transparent}
 .panel:hover{scrollbar-color:var(--line) transparent}
 .titleRow{display:flex;align-items:center;justify-content:space-between;gap:8.8px;padding:17.6px 0 4px}
@@ -26,6 +26,9 @@ input,textarea,.log{user-select:text;-webkit-user-select:text}
 @keyframes pulse{50%{opacity:.25}}
 .panel section{padding:22px 0 14px;border-bottom:1px solid var(--line)}
 .panel section.last{border-bottom:0}
+.panel section.first{padding-top:17.6px}
+.headRow{display:flex;align-items:center;justify-content:space-between;gap:8.8px;margin:0 0 8.8px}
+.headRow h2{margin:0}
 .panel h2{margin:0 0 8.8px;font-size:13.2px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
 .row{position:relative;margin:0 0 11px}
 .rowHead{display:flex;justify-content:space-between;align-items:baseline;gap:8.8px}
@@ -62,7 +65,7 @@ input[type=number]::-webkit-inner-spin-button{opacity:.35}
 input.num{width:88px;padding:3.3px 6.6px;font:500 13.2px var(--mono);text-align:right}
 input.bad{border-color:var(--danger)}
 textarea{font:500 12.5px/1.55 var(--mono);resize:vertical;min-height:120px;white-space:pre;overflow:auto}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin:0 0 11px}
+.two{display:grid;grid-template-columns:1fr 1fr;align-items:end;gap:11px;margin:0 0 11px}
 .three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:11px;margin:0 0 11px}
 .field label{display:block;font-size:14.3px;margin-bottom:4.4px;color:var(--ink)}
 .field label small{color:var(--muted);font-size:12px}
