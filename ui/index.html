@@ -10,10 +10,9 @@
 </head>
 <body>
 <main class="app">
-  <aside class="panel" aria-label="Controls">
+  <aside class="panel" aria-label="Drawing, paper and pen">
     <div class="titleRow">
       <h1 class="title">BambuDraw</h1>
-      <div class="pill" id="pill" data-conn="off" role="status"><i class="dot"></i><span id="pillText">Offline</span></div>
     </div>
 
     <section>
@@ -38,13 +37,26 @@
       <label class="check"><input type="checkbox" data-key="rotate">Rotate 90°</label>
       <label class="check"><input type="checkbox" data-key="center" id="center">Centre on bed</label>
       <div class="two">
-        <div class="field"><label for="ox">Page corner X <small>mm</small></label><input type="number" id="ox" data-key="origin_x" step="1"></div>
-        <div class="field"><label for="oy">Page corner Y <small>mm</small></label><input type="number" id="oy" data-key="origin_y" step="1"></div>
+        <div class="field"><label for="ox">Corner X <small>mm</small></label><input type="number" id="ox" data-key="origin_x" step="1"></div>
+        <div class="field"><label for="oy">Corner Y <small>mm</small></label><input type="number" id="oy" data-key="origin_y" step="1"></div>
       </div>
-      <p class="hint">The page's bottom-left corner on the bed, seen from the front.</p>
+      <p class="hint">Corner: the page's bottom-left corner on the bed, seen from the front. You can also drag the drawing on the preview.</p>
+      <label class="check"><input type="checkbox" id="showPage">Show page outline</label>
     </section>
 
     <section>
+      <h2>Paper</h2>
+      <div class="field row"><label for="paper">Outline on the preview</label>
+        <select id="paper">
+          <option value="">None</option>
+          <option value="a4p">A4 portrait</option>
+          <option value="a4l">A4 landscape</option>
+        </select></div>
+      <div class="btnrow"><button type="button" class="small" id="centerPaper">Centre on bed</button></div>
+      <p class="hint">Drag the sheet on the preview to where the paper is on the bed, then drag the drawing over it.</p>
+    </section>
+
+    <section class="last">
       <h2>Pen</h2>
       <div class="three">
         <div class="field"><label for="zd">Down Z</label><input type="number" id="zd" data-key="z_down" step="0.1"></div>
@@ -69,9 +81,35 @@
         <label class="check" style="margin:0"><input type="checkbox" data-key="optimize">Reorder strokes to cut pen-up travel</label>
       </div></details>
     </section>
+  </aside>
 
-    <section>
-      <h2>Printer</h2>
+  <section class="stage" aria-label="Preview">
+    <div class="bench" id="bench"><canvas id="cv" role="img" aria-label="Preview of the drawing on the bed"></canvas></div>
+    <div class="notice" id="notice" role="status" hidden></div>
+    <div class="job" id="job" hidden>
+      <div class="jobText"><b id="jobPct"></b><span id="jobText"></span></div>
+      <div class="jobBtns">
+        <button type="button" class="small" id="pause">Pause</button>
+        <button type="button" class="small" id="resume" hidden>Resume</button>
+        <button type="button" class="small" id="stop">Stop</button>
+      </div>
+      <div class="track"><i id="jobBar" style="width:0"></i></div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="actions">
+      <button type="button" class="primary" id="send">Send &amp; plot</button>
+      <button type="button" id="save">Save G-code</button>
+      <label class="check"><input type="checkbox" id="showTravel">Show travel</label>
+      <span class="status" id="status" role="status" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <aside class="panel right" aria-label="Printer and G-code">
+    <section class="first">
+      <div class="headRow">
+        <h2>Printer</h2>
+        <div class="pill" id="pill" data-conn="off" role="status"><i class="dot"></i><span id="pillText">Offline</span></div>
+      </div>
       <div class="field row"><label for="ip">IP address</label><input type="text" id="ip" data-conn="ip" placeholder="192.168.1.50" spellcheck="false"></div>
       <div class="two">
         <div class="field"><label for="serial">Serial</label><input type="text" id="serial" data-conn="serial" spellcheck="false"></div>
@@ -115,33 +153,6 @@
       <div class="btnrow"><button type="button" class="small" id="resetTpl">Reset to defaults</button></div>
     </section>
   </aside>
-
-  <section class="stage" aria-label="Preview">
-    <div class="bench" id="bench"><canvas id="cv" role="img" aria-label="Preview of the drawing on the bed"></canvas></div>
-    <div class="notice" id="notice" role="status" hidden></div>
-    <div class="job" id="job" hidden>
-      <div class="jobText"><b id="jobPct"></b><span id="jobText"></span></div>
-      <div class="jobBtns">
-        <button type="button" class="small" id="pause">Pause</button>
-        <button type="button" class="small" id="resume" hidden>Resume</button>
-        <button type="button" class="small" id="stop">Stop</button>
-      </div>
-      <div class="track"><i id="jobBar" style="width:0"></i></div>
-    </div>
-    <div class="stats" id="stats"></div>
-    <div class="actions">
-      <button type="button" class="primary" id="send">Send &amp; plot</button>
-      <button type="button" id="save">Save G-code</button>
-      <label class="check"><input type="checkbox" id="showTravel">Show travel</label>
-      <label class="check"><input type="checkbox" id="showPage">Page outline</label>
-      <select id="paper" aria-label="Paper outline on the preview">
-        <option value="">No paper outline</option>
-        <option value="a4p">A4 portrait</option>
-        <option value="a4l">A4 landscape</option>
-      </select>
-      <span class="status" id="status" role="status" aria-live="polite"></span>
-    </div>
-  </section>
 </main>
 
 <dialog class="modal" id="modal">

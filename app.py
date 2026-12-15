@@ -93,7 +93,7 @@ def run_window():
 
     session = Session(emit, Dialogs())
     w = webview.create_window(APP, str(UI / "index.html"), js_api=Api(session, file_arg()), width=1280, height=820,
-                              min_size=(900, 600), background_color="#0e1114", text_select=False)
+                              min_size=(1080, 600), background_color="#0e1114", text_select=False)
     holder["w"] = w
     w.events.closing += lambda: session.close()
     options = {"private_mode": False}

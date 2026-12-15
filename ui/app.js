@@ -198,7 +198,7 @@ function syncFillRow() { // offer fill-only shapes only when a layer that is on 
 /* ---------- preview ---------- */
 const cv = $('cv'), ctx = cv.getContext('2d');
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
-function render() { drawPreview(); renderStats(); renderButtons(); }
+function render() { drawPreview(); renderStats(); renderButtons(); $('centerPaper').disabled = !$('paper').value || !state.paperAt; }
 
 // Paper outline, to help place the sheet. It stays where it is on the bed (centred to start, state.paperAt is its
 // centre once dragged) and the drawing is moved over it. Sizes in mm, width along X (left to right) and height
@@ -341,10 +341,8 @@ function endDrag(e, cancel) {
 }
 cv.addEventListener('pointerup', e => endDrag(e, false));
 cv.addEventListener('pointercancel', e => endDrag(e, true));
-cv.addEventListener('dblclick', e => { // double-click the paper: back to the middle of the bed
-  if (!view || grabbable(toBed(e)) !== 'paper') return;
-  state.paperAt = null; api.set_ui({ paper_at: null }); render();
-});
+function centerPaper() { state.paperAt = null; api.set_ui({ paper_at: null }); render(); }
+cv.addEventListener('dblclick', e => { if (view && grabbable(toBed(e)) === 'paper') centerPaper(); });
 
 function renderStats() {
   const r = state.result, box = $('stats'); box.textContent = '';
@@ -419,7 +417,7 @@ function renderButtons() {
   const low = !!(r && r.too_low);
   $('send').disabled = busy || !hasPlot || low;
   $('save').disabled = !hasPlot;
-  $('send').title = !hasPlot ? 'Open a drawing first' : low ? 'The nozzle would go below Min Z' : s.conn !== 'connected' ? 'Connect to the printer first (Printer, in the side panel)' : '';
+  $('send').title = !hasPlot ? 'Open a drawing first' : low ? 'The nozzle would go below Min Z' : s.conn !== 'connected' ? 'Connect to the printer first (Printer, on the right)' : '';
 }
 function readConn() {
   const c = {};
@@ -465,6 +463,7 @@ function wire() {
   });
   $('showTravel').addEventListener('change', () => { render(); api.set_ui({ show_travel: $('showTravel').checked }); });
   $('paper').addEventListener('change', () => { render(); api.set_ui({ paper: $('paper').value }); });
+  $('centerPaper').addEventListener('click', centerPaper);
   $('showPage').addEventListener('change', () => { render(); api.set_ui({ show_page: $('showPage').checked }); });
 
   // printer
