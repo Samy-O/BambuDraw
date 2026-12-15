@@ -63,7 +63,7 @@ function ask(title, body, ok = 'OK') {
 }
 async function call(name, ...args) {
   const r = await api[name](...args);
-  if (r && r.error) { say(r.error); log(r.error); }
+  if (r && r.error) { say(r.error, Math.max(5000, r.error.length * 60)); log(r.error); } // long ones stay longer
   return r;
 }
 

@@ -106,6 +106,9 @@ def placed_page_size(page_w, page_h, s):
     return w * k, h * k
 
 
+BOUNDS_TOL = 0.01  # mm past the edge of the bed that still counts as on it: positions are rounded to this
+
+
 def reach(s):
     """Where the pen can draw: (x, y, w, h) of the bed positions the pen gets to with the nozzle over the bed.
     A pen 20 mm in front of the nozzle cannot reach the back 20 mm."""
@@ -288,11 +291,12 @@ def build_plan(strokes, page_w, page_h, s):
     lines.append("M73 P100 R0")
     gcode = "\n".join(lines) + "\n"
     has = lo[0] != math.inf
-    oob = has and (lo[0] < -1e-6 or lo[1] < -1e-6 or hi[0] > s.bed_w + 1e-6 or hi[1] > s.bed_h + 1e-6)
+    message = bounds_message(lo, hi, page, s) if has else ""
+    oob = bool(message)
     plan = Plan(placed, travels, page, gcode, draw_len, travel_len, lifts, seconds, oob,
                 tuple(lo) if has else (0.0, 0.0), tuple(hi) if has else (0.0, 0.0))
     if oob:
-        plan.bounds_message = bounds_message(lo, hi, page, s)
+        plan.bounds_message = message
         plan.notes.append(plan.bounds_message)
     if not placed:
         plan.notes.append("Nothing to draw: no visible stroked shapes in the selected layers.")
@@ -302,17 +306,20 @@ def build_plan(strokes, page_w, page_h, s):
     return plan
 
 
-def bounds_message(lo, hi, page, s):
-    """Why a plot is refused when the nozzle, from lo to hi, would leave the bed, and what to do about it."""
+def bounds_message(lo, hi, page, s, what="drawing"):
+    """Why the nozzle cannot go from lo to hi, and what to do about it. Empty when that stays over the bed.
+    what: the thing being drawn or traced."""
     def mm(v):
         return f"{math.ceil(v * 10 - 1e-6) / 10:g} mm"
 
     def past(lo, hi):  # (side, how far past it, where to move the drawing)
         sides = [("left", -lo[0], "to the right"), ("right", hi[0] - s.bed_w, "to the left"),
                  ("front", -lo[1], "toward the back"), ("back", hi[1] - s.bed_h, "toward the front")]
-        return [x for x in sides if x[1] > 1e-6]
+        return [x for x in sides if x[1] > BOUNDS_TOL]
 
     out = past(lo, hi)
+    if not out:
+        return ""
     where = " and ".join(f"{mm(d)} past the {side} edge" for side, d, _ in out)
     offset = " ".join(f"{axis} {v:g}" for axis, v in (("X", s.pen_dx), ("Y", s.pen_dy)) if v)
     option = "\u201cAllow for the pen offset\u201d"
@@ -320,10 +327,10 @@ def bounds_message(lo, hi, page, s):
     if offset:
         pen = past((lo[0] + s.pen_dx, lo[1] + s.pen_dy), (hi[0] + s.pen_dx, hi[1] + s.pen_dy))
         why = (f"The nozzle would go {where} of the bed, because of the pen offset ({offset} mm)"
-               + (". " if pen else ": the drawing is on the bed, but partly out of the pen's reach. "))
+               + (". " if pen else f": the {what} is on the bed, but partly out of the pen's reach. "))
     else:
-        why = f"The drawing goes {where} of the bed. "
-    if hi[0] - lo[0] > s.bed_w + 1e-6 or hi[1] - lo[1] > s.bed_h + 1e-6 or len({m for _, _, m in out}) > 2:
+        why = f"The {what} goes {where} of the bed. "
+    if hi[0] - lo[0] > s.bed_w + BOUNDS_TOL or hi[1] - lo[1] > s.bed_h + BOUNDS_TOL or len({m for _, _, m in out}) > 2:
         fix = "It is too large: lower the scale, or use Fit to bed"
         return why + fix + (f" with {option} turned on." if offset and not s.allow_offset else ".")
     fix = "Move it " + " and ".join(f"{mm(d)} {move}" for _, d, move in out)

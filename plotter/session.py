@@ -11,8 +11,8 @@ import sys
 import threading
 from pathlib import Path
 
-from .gcode import (Settings, build_plan, fit_scale, placing_area, home_gcode, preview_gcode, simplify, too_low,
-                    too_low_message)
+from .gcode import (Settings, bounds_message, build_plan, fit_scale, home_gcode, placing_area, preview_gcode,
+                    simplify, too_low, too_low_message)
 from .printer import Printer
 from .thumbnail import render as render_thumbnail
 from .svgload import load_svg, strokes_of
@@ -325,6 +325,10 @@ class Session:
             if not self.plan:
                 return {"error": "Load an SVG first: the outline is the page's place on the bed."}
             x, y, w, h = self.plan.page
+            off = bounds_message((x - s.pen_dx, y - s.pen_dy), (x + w - s.pen_dx, y + h - s.pen_dy), self.plan.page, s,
+                                 what="page")
+            if off:
+                return {"error": "Not traced. " + off}
             f = s.travel_speed * 60 / 3
             pts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)]
             cmd = "\n".join(["G90", lines["up"]] + [f"G0 X{px - s.pen_dx:.2f} Y{py - s.pen_dy:.2f} F{f:g}"
