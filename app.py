@@ -96,7 +96,9 @@ def run_window():
                               min_size=(1080, 600), background_color="#0e1114", text_select=False)
     holder["w"] = w
     w.events.closing += lambda: session.close()
-    options = {"private_mode": False}
+    # Private mode: a fresh browser profile and a free port on each start. Without it pywebview keeps a cache on a
+    # fixed port, and after an update the window showed the previous version's page. Settings are not kept there.
+    options = {"private_mode": True}
     if sys.platform.startswith("linux"):
         # Qt WebEngine can be bundled in the frozen app; GTK's WebKit cannot, so prefer Qt when it is there.
         if importlib.util.find_spec("qtpy"):
