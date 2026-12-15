@@ -33,7 +33,7 @@ On the first connection, allow the app to find devices on your local network, or
 1. **Printer:** enter the IP address, serial number and access code, then press **Connect**. The dot at the top right fills in once the printer answers.
 2. **Pen:** set **Down Z** (the nozzle height while the pen touches the paper), **Up Z**, and the **offset** of the pen tip from the nozzle: Y is negative when the pen is in front of the nozzle. The nozzle is never sent below **Min Z**, so it cannot scratch the bed: plots, files and manual commands that would go lower are refused.
 3. **G-code:** check the header. The default homes X and Y, moves the nozzle over the bed, then homes Z there, since the A1 probes Z with the nozzle. The pen must sit above the nozzle tip while it probes.
-4. **Drawing:** pick the layers. A layer named "paper" or "background" starts off. A page larger than the bed, such as A4 landscape, is scaled to fit when it opens. The preview shows the bed from above, front at the bottom, with the page dashed.
+4. **Drawing:** pick the layers. A layer named "paper" or "background" starts off. A page larger than the bed, such as A4 landscape, is scaled to fit when it opens. The preview shows the bed from above, front at the bottom, with the page dashed. With a pen offset, the pen cannot reach a strip at the edge of the bed, as the nozzle has to stay over it: the strip is hatched, and **Allow for the pen offset** in Placement makes Centre and Fit avoid it.
 5. **Manual control → Trace page** moves the raised pen around the page's corners so you can line up the paper.
 6. Press **Send & plot**.
 

@@ -54,6 +54,13 @@ class SessionTests(unittest.TestCase):
         self.assertIn("Connect", self.s.jog("home")["error"])
         self.assertIn("error", self.s.connect({"ip": "", "serial": "", "code": ""}))
 
+    def test_out_of_reach_says_why(self):
+        self.s.load_text("a.svg", ATTRACTOR_SVG)
+        r = self.s.update({"center": False, "origin_y": 200, "pen_dy": -20})
+        self.assertTrue(r["oob"])
+        self.assertIn("pen offset (Y -20 mm)", self.s.check_send()["error"])
+        self.assertIn(self.s.check_send()["error"], r["notes"])
+
     def test_low_nozzle_refused(self):
         self.s.load_text("a.svg", ATTRACTOR_SVG)
         r = self.s.update({"z_down": 0.5, "min_z": 1})

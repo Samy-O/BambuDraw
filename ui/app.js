@@ -205,6 +205,14 @@ function render() { drawPreview(); renderStats(); renderButtons(); $('centerPape
 // along Y (front to back), as the preview shows them.
 const PAPERS = { a4p: ['A4', 210, 297], a4l: ['A4', 297, 210] };
 function bedSize() { const r = state.result; return r ? r.bed : [state.settings.bed_w || 256, state.settings.bed_h || 256]; }
+// Where the pen can draw, [x, y, w, h]: the nozzle has to stay over the bed, so the pen offset takes a strip away
+// (as reach() in gcode.py). Null when the whole bed is in reach, and for G-code files, which are sent as is.
+function reachRect() {
+  const { pen_dx: dx = 0, pen_dy: dy = 0 } = state.settings, [w, h] = bedSize();
+  if (state.kind === 'gcode' || (!dx && !dy)) return null;
+  const x = Math.max(0, dx), y = Math.max(0, dy), rw = w + Math.min(0, dx) - x, rh = h + Math.min(0, dy) - y;
+  return rw > 0 && rh > 0 ? [x, y, rw, rh] : null;
+}
 function paperRect() {
   const p = PAPERS[$('paper').value];
   if (!p) return null;
@@ -245,6 +253,8 @@ function dragTo(p, free) {
   drag.moved = true;
   const other = drag.what === 'drawing' ? paperRect() : r && r.page ? { x: r.page[0], y: r.page[1], w: r.page[2], h: r.page[3] } : null;
   const tx = [[0, bed[0]]], ty = [[0, bed[1]]];
+  const reach = drag.what === 'drawing' && reachRect();
+  if (reach) { tx.push([reach[0], reach[2]]); ty.push([reach[1], reach[3]]); }
   if (other) { tx.unshift([other.x, other.w]); ty.unshift([other.y, other.h]); }
   const tol = free ? -1 : SNAP_PX / view.k;
   const sx = snapAxis(x + mx, w, tx, tol), sy = snapAxis(y + my, h, ty, tol);
@@ -290,7 +300,18 @@ function drawPreview() {
   for (let v = 50; v < bed[0]; v += 50) { ctx.moveTo(Math.round(X(v)) + .5, Y(0)); ctx.lineTo(Math.round(X(v)) + .5, Y(bed[1])); }
   for (let v = 50; v < bed[1]; v += 50) { ctx.moveTo(X(0), Math.round(Y(v)) + .5); ctx.lineTo(X(bed[0]), Math.round(Y(v)) + .5); }
   ctx.setLineDash([1, 4]); ctx.stroke(); ctx.setLineDash([]);
-  ctx.strokeStyle = r && r.oob ? css('--danger') : line;
+  const reach = reachRect();
+  if (reach) { // hatch what the pen cannot reach, and mark the limit
+    const [ax, ay, aw, ah] = reach, left = X(0), top = Y(bed[1]), bw = bed[0] * k, bh = bed[1] * k;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(left, top, bw, bh); ctx.rect(X(ax), Y(ay + ah), aw * k, ah * k); ctx.clip('evenodd');
+    ctx.strokeStyle = muted; ctx.globalAlpha = .45; ctx.beginPath();
+    for (let d = 0; d < bw + bh; d += 8) { ctx.moveTo(left + d, top); ctx.lineTo(left + d - bh, top + bh); }
+    ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = r && r.oob ? css('--danger') : muted;
+    ctx.strokeRect(X(ax), Y(ay + ah), aw * k, ah * k);
+  }
+  ctx.strokeStyle = r && r.oob && !reach ? css('--danger') : line;
   ctx.strokeRect(Math.round(X(0)) + .5, Math.round(Y(bed[1])) + .5, Math.round(bed[0] * k), Math.round(bed[1] * k));
   ctx.fillStyle = muted; ctx.font = '500 11px ' + css('--mono');
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';

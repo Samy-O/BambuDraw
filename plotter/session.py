@@ -11,7 +11,7 @@ import sys
 import threading
 from pathlib import Path
 
-from .gcode import (Settings, build_plan, fit_scale, home_gcode, preview_gcode, simplify, too_low,
+from .gcode import (Settings, build_plan, fit_scale, placing_area, home_gcode, preview_gcode, simplify, too_low,
                     too_low_message)
 from .printer import Printer
 from .thumbnail import render as render_thumbnail
@@ -148,7 +148,8 @@ class Session:
             w, h = (self.drawing.height, self.drawing.width) if self.s.rotate else (self.drawing.width,
                                                                                   self.drawing.height)
             k = self.s.scale / 100
-            if w * k > self.s.bed_w or h * k > self.s.bed_h:
+            _, _, area_w, area_h = placing_area(self.s)
+            if w * k > area_w or h * k > area_h:
                 self.s.scale = fit_scale(self.drawing.width, self.drawing.height, self.s)
                 self.s.center = True
                 fitted = True
@@ -347,7 +348,7 @@ class Session:
         if low:
             return {"error": too_low_message(low, self.s.min_z)}
         if self.raw_gcode is None and self.plan and self.plan.out_of_bounds:
-            return {"error": "Part of the drawing is outside the bed. Fix the placement first."}
+            return {"error": self.plan.bounds_message}
         if not (self.printer and self.printer.connected):
             return {"error": "Connect to the printer first."}
         if self.printer.state.get("gcode_state") in BUSY_STATES:
