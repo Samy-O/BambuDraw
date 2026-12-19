@@ -13,10 +13,18 @@ G90
 G0 X{probe_x} Y{probe_y} F{travel_feed} ; over the bed
 G28 Z ; home Z here, with the nozzle as the probe"""
 
+# With Home Z off: Z was homed and the pen height set up by hand, and probing again would upset the pen
+# holder. Lift the pen clear (a relative move, safe at any height), then home X and Y only.
+HOME_XY_SEQUENCE = """G91
+G1 Z5 F{z_feed} ; lift the pen clear before homing X and Y
+G90
+G28 X Y ; home X and Y only: Z stays as you set it up"""
+
+# {home} is replaced by one of the sequences above, as the Home Z setting says.
 DEFAULT_HEADER = """; BambuDraw
 G21 ; millimetres
 G90 ; absolute coordinates
-""" + HOME_SEQUENCE + """
+{home}
 G0 Z{z_up} F{z_feed} ; pen up
 """
 
@@ -34,6 +42,9 @@ OLD_HEADERS = [
     "; Bambu Plotter\nG21 ; millimetres\nG90 ; absolute coordinates\n"
     "G28 ; home all axes. Replace this if homing would hit the pen\nG0 Z{z_up} F{z_feed} ; pen up\n",
     "; Bambu Plotter\nG21 ; millimetres\nG90 ; absolute coordinates\n" + HOME_SEQUENCE
+    + "\nG0 Z{z_up} F{z_feed} ; pen up\n",
+    # homing written out, before the Home Z setting
+    "; BambuDraw\nG21 ; millimetres\nG90 ; absolute coordinates\n" + HOME_SEQUENCE
     + "\nG0 Z{z_up} F{z_feed} ; pen up\n",
 ]
 OLD_FOOTERS = [
@@ -64,6 +75,7 @@ class Settings:
     pen_dy: float = 0.0
     probe_x: float = 128.0       # where the nozzle probes Z when homing: over the bed
     probe_y: float = 128.0
+    home_z: bool = True          # off: Z is homed by hand before plotting, and the plot homes X and Y only
     optimize: bool = True
     min_seg: float = 0.05        # drop points closer than this to the previous one
     header: str = DEFAULT_HEADER
@@ -226,6 +238,21 @@ def template_values(s):
             "bed_w": s.bed_w, "bed_h": s.bed_h, "mid_x": s.bed_w / 2, "probe_x": s.probe_x, "probe_y": s.probe_y}
 
 
+def header_gcode(s):
+    """The header, with {home} as the Home Z setting says."""
+    seq = HOME_SEQUENCE if s.home_z else HOME_XY_SEQUENCE
+    return fill_template(s.header.replace("{home}", seq), template_values(s))
+
+
+def homes_z(text):
+    """Whether G-code homes Z: G28 Z, or a bare G28 (all axes)."""
+    for raw in text.splitlines():
+        line = raw.split(";", 1)[0].strip().upper()
+        if line.split()[:1] == ["G28"] and ("Z" in line or line == "G28"):
+            return True
+    return False
+
+
 def home_gcode(s):
     return fill_template("G90\n" + HOME_SEQUENCE + "\nG0 Z{z_up} F{z_feed}", template_values(s))
 
@@ -285,7 +312,8 @@ def build_plan(strokes, page_w, page_h, s):
         t += t_z
         body.append((f"G0 Z{_fmt(s.z_up)} F{zf}", t))
     seconds = t
-    lines = [fill_template(s.header, tv).rstrip("\n")]
+    header = header_gcode(s)
+    lines = [header.rstrip("\n")]
     lines += with_progress(body, seconds)
     lines.append(fill_template(s.footer, tv).rstrip("\n"))
     lines.append("M73 P100 R0")
@@ -295,6 +323,9 @@ def build_plan(strokes, page_w, page_h, s):
     oob = bool(message)
     plan = Plan(placed, travels, page, gcode, draw_len, travel_len, lifts, seconds, oob,
                 tuple(lo) if has else (0.0, 0.0), tuple(hi) if has else (0.0, 0.0))
+    if not s.home_z and homes_z(header):
+        plan.notes.append("Home Z is off, but the header homes Z itself. Put {home} in its place "
+                          "(or Reset to defaults) to skip it.")
     if oob:
         plan.bounds_message = message
         plan.notes.append(plan.bounds_message)
