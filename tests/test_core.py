@@ -161,6 +161,35 @@ class PlanTests(unittest.TestCase):
             self.assertLess(xy, move)
             self.assertLess(move, z)
 
+    def test_home_z_off_homes_x_and_y_only(self):
+        from plotter.gcode import home_gcode, homes_z, too_low
+        s = Settings(home_z=False)
+        plan = build_plan([[(0, 0), (1, 1)]], 10, 10, s)
+        lines = [l.split(";")[0].strip() for l in plan.gcode.splitlines()]
+        self.assertFalse(homes_z(plan.gcode))
+        self.assertNotIn("G28 Z", lines)
+        self.assertNotIn("G0 X128 Y128 F9000", lines)  # no trip to the probe point
+        lift, xy, up = lines.index("G1 Z5 F600"), lines.index("G28 X Y"), lines.index("G0 Z5 F600")
+        self.assertEqual(lines[lift - 1], "G91")       # lifted relative to wherever Z was set up
+        self.assertLess(lift, xy)                        # pen clear before X and Y move
+        self.assertLess(xy, up)
+        self.assertEqual(too_low(plan.gcode, s.min_z), [])
+        self.assertFalse(plan.notes)
+        self.assertTrue(homes_z(home_gcode(s)))         # the Home button still homes Z
+
+    def test_home_z_off_with_a_header_that_homes_z(self):
+        s = Settings(home_z=False, header="G28 X Y\nG28 Z\nG0 Z5\n")
+        plan = build_plan([[(0, 0), (1, 1)]], 10, 10, s)
+        self.assertTrue(any("header homes Z itself" in n for n in plan.notes))
+
+    def test_header_saved_before_home_z_is_upgraded(self):
+        from plotter.gcode import HOME_SEQUENCE
+        saved = ("; BambuDraw\nG21 ; millimetres\nG90 ; absolute coordinates\n" + HOME_SEQUENCE
+                 + "\nG0 Z{z_up} F{z_feed} ; pen up\n")
+        s = Settings.from_dict({"header": saved, "home_z": False})
+        self.assertEqual(s.header, Settings().header)
+        self.assertNotIn("G28 Z", build_plan([[(0, 0), (1, 1)]], 10, 10, s).gcode)
+
     def test_too_low(self):
         from plotter.gcode import too_low
         self.assertEqual(too_low("G90\nG28\nG0 Z5\nG1 Z2\n", 1), [])
