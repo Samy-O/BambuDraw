@@ -91,7 +91,7 @@ def run_window():
         @staticmethod
         def save_file(name):
             kind = getattr(getattr(webview, "FileDialog", None), "SAVE", None) or webview.SAVE_DIALOG
-            r = holder["w"].create_file_dialog(kind, save_filename=name, file_types=("G-code (*.gcode)",))
+            r = holder["w"].create_file_dialog(kind, save_filename=name, file_types=("Gcode (*.gcode)",))  # pywebview refuses a hyphen here
             return (r[0] if isinstance(r, (list, tuple)) else r) or None
 
     session = Session(emit, Dialogs())
