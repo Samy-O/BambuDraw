@@ -61,12 +61,15 @@ def file_arg():
 def software_rendering():
     """Draw in software on Linux. Qt's web engine aborts at start when GPU setup fails, which it does with no GPU
     (WSL, a VM) and on PCs whose graphics libraries differ from those the app bundles. A 2D page needs no GPU.
+    On X11, Qt also sets up GLX, and exits when the system's graphics driver needs a newer C++ library than the one
+    the app bundles, as on Ubuntu 26.04: so no GLX either.
     Values already in the environment win; BAMBUDRAW_GPU=1 keeps the GPU."""
     if os.environ.get("BAMBUDRAW_GPU") == "1":
         return
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
     os.environ.setdefault("QT_QUICK_BACKEND", "software")
     os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
+    os.environ.setdefault("QT_XCB_GL_INTEGRATION", "none")
 
 
 def run_window():

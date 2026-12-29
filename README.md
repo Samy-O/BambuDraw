@@ -115,4 +115,4 @@ Nothing under `plotter/` uses the window.
 
 ## License
 
-[MIT](LICENSE). The bundled JetBrains Mono font is under the [SIL Open Font License](ui/fonts/OFL.txt).
+[MIT](LICENSE). The bundled JetBrains Mono font is under the [SIL Open Font License](ui/fonts/OFL.txt). The packages also carry the licences of the libraries they bundle, in `_internal/licenses` (on macOS, inside the app). The Linux package bundles PyQt6, which is under the GPL v3, so that package as a whole is distributed under the GPL v3.
